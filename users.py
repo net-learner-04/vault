@@ -158,15 +158,6 @@ def activate_dormant(db: Session, user: Users):
     db.commit()
 
 
-def get_storage_used(db: Session, user_id: int):
-    files = db.query(Files).filter(
-        Files.file_owner == user_id,
-        Files.is_deleted == False,
-        Files.is_folder == False
-    ).all()
-    return sum(f.file_size or 0 for f in files)
-
-
 def set_storage_limit(db: Session, user: Users, limit_bytes):
     user.storage_limit = limit_bytes
     db.commit()

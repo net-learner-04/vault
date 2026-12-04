@@ -2,7 +2,6 @@ from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 from datetime import datetime, timedelta
 from config import SENDGRID_API_KEY, MAIL_FROM, MAIL_FROM_NAME
-from dotenv import load_dotenv
 import random
 import string
 

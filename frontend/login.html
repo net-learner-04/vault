@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Sign In — Vault</title>
   <link rel="icon" href="icon/icon.png"/>
-  <link rel="stylesheet" href="css/style.css"/>
+  <link rel="stylesheet" href="css/style.css?v=classic-controls-1"/>
+  <script src="js/window-controls.js?v=classic-controls-1" defer></script>
 </head>
 <body>
   <div class="auth-desktop">
@@ -13,9 +14,7 @@
       <div class="win-titlebar">
         <img class="title-icon" src="icon/icon.png" alt=""/>
         <span class="title-text">Sign In</span>
-        <div class="win-title-controls">
-          <button class="win-title-btn">_</button><button class="win-title-btn">□</button><button class="win-title-btn">✕</button>
-        </div>
+        <vault-window-controls static-size close-to="index.html"></vault-window-controls>
       </div>
 
       <div class="modal-body" id="loginSection">
@@ -28,7 +27,7 @@
 
         <div id="alert" class="alert"></div>
 
-        <div class="form-stack">
+        <form class="form-stack" id="loginForm" method="post">
           <div class="form-row">
             <label for="email">Email address</label>
             <input class="win-input" type="email" id="email" placeholder="your@email.com" autocomplete="username"/>
@@ -40,8 +39,8 @@
           <label style="display:flex;align-items:center;gap:6px;font-size:11px;">
             <input type="checkbox" id="rememberEmail"/> Remember my email
           </label>
-          <button class="win-btn win-btn-primary" id="loginBtn">Sign In</button>
-        </div>
+          <button class="win-btn win-btn-primary" type="submit" id="loginBtn">Sign In</button>
+        </form>
 
         <div class="auth-footer">
           <a href="reset_password.html">Forgot password?</a> &nbsp;·&nbsp; <a href="register.html">Request access</a>
@@ -51,7 +50,9 @@
       <div class="modal-body" id="dormantSection" style="display:none;text-align:center;">
         <h1 class="auth-heading">Account Dormant</h1>
         <p class="auth-sub">Your account has been inactive and was placed in dormant status. Contact the administrator to reactivate it.</p>
-        <button class="win-btn" onclick="showLogin()">← Back to sign in</button>
+        <button class="win-btn" onclick="showLogin()">
+          <span class="nav-arrow" aria-hidden="true"></span> Back to sign in
+        </button>
       </div>
     </div>
   </div>
@@ -73,42 +74,32 @@
       document.getElementById("dormantSection").style.display = "none";
     }
 
-    async function login() {
+    document.getElementById("loginForm").addEventListener("submit", async event => {
+      event.preventDefault();
       const email = emailInput.value.trim();
       const password = document.getElementById("password").value;
       if (!email || !password) { showAlert(alertEl, "Please fill in all fields."); return; }
       if (rememberEmail.checked) localStorage.setItem("vault_email", email);
       else localStorage.removeItem("vault_email");
-      loginBtn.disabled = true;
-      loginBtn.textContent = "Signing in...";
-      hideAlert(alertEl);
-
-      const res = await fetch(`${API}/api/user/login`, {
-        method: "POST",
-        headers: {"Content-Type": "application/x-www-form-urlencoded"},
-        body: new URLSearchParams({username: email, password})
+      await submitAccountForm(loginBtn, alertEl, "Signing in...", async () => {
+        const res = await fetch(`${API}/api/user/login`, {
+          method: "POST",
+          headers: {"Content-Type": "application/x-www-form-urlencoded"},
+          body: new URLSearchParams({username: email, password})
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.access_token) {
+          auth.setToken(data.access_token);
+          window.location.replace("dashboard.html");
+        } else if (res.status === 403 && data.detail === "dormant") {
+          document.getElementById("loginSection").style.display = "none";
+          document.getElementById("dormantSection").style.display = "block";
+          qs("#dormantSection button").focus();
+        } else {
+          const fallback = res.status >= 500 ? "Sign in is temporarily unavailable." : "Incorrect email or password.";
+          showAlert(alertEl, typeof data.detail === "string" ? data.detail : fallback);
+        }
       });
-      const data = await res.json();
-
-      if (res.ok) {
-        auth.setToken(data.access_token);
-        const meRes = await fetch(`${API}/api/user/me`, {headers:{Authorization:`Bearer ${data.access_token}`}});
-        const me = await meRes.json();
-        auth.setUser({name: me.name, is_admin: me.is_admin, id: me.id});
-        window.location.href = "dashboard.html";
-      } else if (res.status === 403 && data.detail === "dormant") {
-        document.getElementById("loginSection").style.display = "none";
-        document.getElementById("dormantSection").style.display = "block";
-      } else {
-        showAlert(alertEl, data.detail || "Incorrect email or password.");
-        loginBtn.disabled = false;
-        loginBtn.textContent = "Sign In";
-      }
-    }
-
-    loginBtn.addEventListener("click", login);
-    document.addEventListener("keydown", e => {
-      if (e.key === "Enter" && document.getElementById("loginSection").style.display !== "none") login();
     });
   </script>
 </body>

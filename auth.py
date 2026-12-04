@@ -7,7 +7,6 @@ from jose import jwt, JWTError
 from sqlalchemy.orm import Session
 from starlette import status
 from db import get_db
-from dotenv import load_dotenv
 from models import Users
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/user/login")

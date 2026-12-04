@@ -9,4 +9,3 @@ python-dotenv
 python-multipart
 pydantic[email]
 sendgrid
-alembic

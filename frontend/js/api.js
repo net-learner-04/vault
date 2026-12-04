@@ -1,19 +1,16 @@
 const API = window.location.origin;
+const ICONS = new URL("../icon/", document.currentScript.src);
 
 const auth = {
   getToken() { return sessionStorage.getItem("token"); },
   setToken(t) { sessionStorage.setItem("token", t); },
-  getUser() {
-    try { return JSON.parse(sessionStorage.getItem("user")); } catch { return null; }
-  },
-  setUser(u) { sessionStorage.setItem("user", JSON.stringify(u)); },
   logout() {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("user");
-    window.location.href = "/login.html";
+    window.location.replace("/login.html");
   },
   require() {
-    if (!this.getToken()) { window.location.href = "/login.html"; return false; }
+    if (!this.getToken()) { window.location.replace("/login.html"); return false; }
     return true;
   }
 };
@@ -26,6 +23,48 @@ async function apiFetch(path, options = {}) {
   const res = await fetch(`${API}${path}`, { ...options, headers });
   if (res.status === 401) { auth.logout(); return null; }
   return res;
+}
+
+async function responseMessage(response, fallback) {
+  const {detail} = await response.json().catch(() => ({}));
+  return typeof detail === "string" ? detail : fallback;
+}
+
+async function submitAccountForm(button, alert, pendingLabel, send) {
+  if (button.disabled) return;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = pendingLabel;
+  hideAlert(alert);
+  try {
+    await send();
+  } catch {
+    showAlert(alert, "Could not reach Vault. Please try again.");
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function uploadFile(path, file, onProgress, onSent) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.addEventListener("progress", event => {
+      if (event.lengthComputable && event.total) onProgress(event.loaded / event.total);
+    });
+    xhr.upload.addEventListener("load", onSent);
+    xhr.addEventListener("load", () => resolve(xhr));
+    const fail = () => reject(new Error(`Could not upload ${file.name}.`));
+    xhr.addEventListener("error", fail);
+    xhr.addEventListener("abort", fail);
+    xhr.open("POST", `${API}${path}`);
+    xhr.responseType = "json";
+    const token = auth.getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    const data = new FormData();
+    data.append("file", file);
+    xhr.send(data);
+  });
 }
 
 function formatSize(b) {
@@ -57,21 +96,21 @@ function fileIconLabel(type) {
   return "FILE";
 }
 
-// Returns an <img> for the file type. If the matching icon file does not
-// exist yet, the <img> fails and falls back to a text label (DIR/IMG/...).
-// Icons live in frontend/icon/: directory.png, image.png, video.png, sound.png,
-// pdf.png, zip.png, text.png, unknown.png
-function fileIcon(type, isFolder, size) {
-  const label = isFolder ? "DIR" : fileIconLabel(type);
-  let src = "icon/unknown.png";
-  if (isFolder) src = "icon/directory.png";
-  else if (type && type.startsWith("image/")) src = "icon/image.png";
-  else if (type && type.startsWith("video/")) src = "icon/video.png";
-  else if (type && type.startsWith("audio/")) src = "icon/sound.png";
-  else if (type && type.includes("pdf")) src = "icon/pdf.png";
-  else if (type && (type.includes("zip") || type.includes("tar") || type.includes("gz"))) src = "icon/zip.png";
-  else if (type && (type.includes("text") || type.includes("json"))) src = "icon/text.png";
-  return `<img src="${src}" alt="${label}" onerror="this.outerHTML='${label}'" style="width:${size}px;height:${size}px;object-fit:contain;"/>`;
+function fileIcon({file_type: type, is_folder: isFolder}, size) {
+  if (isFolder) {
+    const src = new URL("directory.png?v=1", ICONS);
+    return `<img class="folder-icon" src="${src}" width="${size}" height="${size}" alt="Folder"/>`;
+  }
+
+  const label = fileIconLabel(type);
+  let icon = "unknown.png";
+  if (type && type.startsWith("image/")) icon = "image.png";
+  else if (type && type.startsWith("video/")) icon = "video.png";
+  else if (type && type.startsWith("audio/")) icon = "sound.png";
+  else if (type && type.includes("pdf")) icon = "pdf.png";
+  else if (type && (type.includes("zip") || type.includes("tar") || type.includes("gz"))) icon = "zip.png";
+  else if (type && (type.includes("text") || type.includes("json"))) icon = "text.png";
+  return `<img src="${new URL(icon, ICONS)}" alt="${label}" onerror="this.outerHTML='${label}'" style="width:${size}px;height:${size}px;object-fit:contain;"/>`;
 }
 
 function escapeHtml(s) {

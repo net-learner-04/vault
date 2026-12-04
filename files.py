@@ -1,4 +1,3 @@
-import io
 import os
 import re
 import shutil
@@ -22,7 +21,7 @@ from db import get_db
 from models import Users, Files, SharedLinks
 from schemas import (
     FolderCreate, FileRename, FileMoveBody, FileCopyBody, ShareCreate,
-    BatchDeleteBody, BatchMoveBody, FileOut, SharedLinkOut,
+    BatchDeleteBody, BatchDownloadBody, BatchMoveBody, FileOut, SharedLinkOut,
 )
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -40,6 +39,22 @@ router = APIRouter(prefix="/api/file")
 
 
 # ---- Helpers ---------------------------------------------------------------
+
+def _with_folder_contents(db: Session, query, owner_id: int):
+    parents = db.query(Files.parent_id, Files.is_deleted).filter(
+        Files.file_owner == owner_id,
+        Files.parent_id.is_not(None),
+    ).distinct().subquery()
+    rows = query.outerjoin(
+        parents,
+        (parents.c.parent_id == Files.id) & (parents.c.is_deleted == Files.is_deleted),
+    ).add_columns(parents.c.parent_id.is_not(None)).all()
+    files = []
+    for file, has_children in rows:
+        file.has_children = file.is_folder and has_children
+        files.append(file)
+    return files
+
 
 def _get_owned_file(db: Session, file_id: int, user: Users, include_deleted: bool = False):
     query = db.query(Files).filter(
@@ -260,11 +275,12 @@ def get_file_list(
     db: Session = Depends(get_db),
     current_user: Users = Depends(get_current_user)
 ):
-    return db.query(Files).filter(
+    query = db.query(Files).filter(
         Files.file_owner == current_user.id,
         Files.parent_id == parent_id,
         Files.is_deleted == False
-    ).all()
+    )
+    return _with_folder_contents(db, query, current_user.id)
 
 
 @router.get("/search", response_model=list[FileOut])
@@ -273,21 +289,23 @@ def search_files(
     db: Session = Depends(get_db),
     current_user: Users = Depends(get_current_user)
 ):
-    return db.query(Files).filter(
+    query = db.query(Files).filter(
         Files.file_owner == current_user.id,
         Files.is_deleted == False,
         Files.file_name.ilike(f"%{q}%")
-    ).all()
+    )
+    return _with_folder_contents(db, query, current_user.id)
 
 
 @router.get("/folders", response_model=list[FileOut])
 def list_folders(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
     """All folders owned by the user, used to build move/copy target pickers."""
-    return db.query(Files).filter(
+    query = db.query(Files).filter(
         Files.file_owner == current_user.id,
         Files.is_folder == True,
         Files.is_deleted == False
-    ).all()
+    )
+    return _with_folder_contents(db, query, current_user.id)
 
 
 @router.get("/download/{file_id}")
@@ -533,7 +551,8 @@ def revoke_shared_link(token: str, db: Session = Depends(get_db), current_user: 
 
 @router.get("/trash", response_model=list[FileOut])
 def get_trash(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
-    return db.query(Files).filter(Files.file_owner == current_user.id, Files.is_deleted == True).all()
+    query = db.query(Files).filter(Files.file_owner == current_user.id, Files.is_deleted == True)
+    return _with_folder_contents(db, query, current_user.id)
 
 
 @router.patch("/trash/restore/{file_id}")
@@ -626,11 +645,12 @@ def toggle_star(file_id: int, db: Session = Depends(get_db), current_user: Users
 
 @router.get("/starred", response_model=list[FileOut])
 def get_starred(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
-    return db.query(Files).filter(
+    query = db.query(Files).filter(
         Files.file_owner == current_user.id,
         Files.is_starred == True,
         Files.is_deleted == False
-    ).all()
+    )
+    return _with_folder_contents(db, query, current_user.id)
 
 
 @router.get("/storage-breakdown", response_model=list[FileOut])
@@ -642,20 +662,87 @@ def get_storage_breakdown(db: Session = Depends(get_db), current_user: Users = D
     ).order_by(Files.file_size.desc()).limit(100).all()
 
 
-def _walk_folder(db: Session, folder: Files, dek: bytes, archive: zipfile.ZipFile, prefix: str):
-    for child in db.query(Files).filter(
-        Files.parent_id == folder.id, Files.is_deleted == False
-    ).all():
-        entry_name = f"{prefix}{child.file_name}"
-        if child.is_folder:
-            archive.writestr(entry_name + "/", b"")
-            _walk_folder(db, child, dek, archive, entry_name + "/")
-        else:
-            data = io.BytesIO()
-            for chunk in crypto.iter_decrypted(child.file_path, dek, child.enc_iv):
-                data.write(chunk)
-            data.seek(0)
-            archive.writestr(entry_name, data.read())
+def _zip_entries(db: Session, files, prefix: str = "", ancestors=frozenset()):
+    used_names = set()
+    for file in files:
+        name = re.sub(r"[/\\:]", "_", file.file_name).rstrip(" .") or "untitled"
+        stem, ext = (name, "") if file.is_folder else os.path.splitext(name)
+        suffix = 2
+        while name.casefold() in used_names:
+            name = f"{stem} ({suffix}){ext}"
+            suffix += 1
+        used_names.add(name.casefold())
+
+        entry = f"{prefix}{name}"
+        if not file.is_folder:
+            yield entry, file.file_path, file.enc_iv, file.file_size
+            continue
+        if file.id in ancestors:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid folder structure.")
+        folder_prefix = entry + "/"
+        yield folder_prefix, None, None, 0
+        children = db.query(Files).filter(
+            Files.parent_id == file.id,
+            Files.file_owner == file.file_owner,
+            Files.is_deleted == False,
+        ).order_by(Files.id).all()
+        yield from _zip_entries(db, children, folder_prefix, ancestors | {file.id})
+
+
+class _ZipStreamBuffer:
+    """A non-seekable ZIP output that releases chunks as they are sent."""
+
+    def __init__(self):
+        self.data = bytearray()
+
+    def write(self, data):
+        self.data.extend(data)
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def take(self):
+        data = bytes(self.data)
+        self.data.clear()
+        return data
+
+
+def _stream_zip(entries, dek: bytes):
+    buffer = _ZipStreamBuffer()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, path, iv, size in entries:
+            if path is None:
+                archive.writestr(name, b"")
+            else:
+                with archive.open(name, "w", force_zip64=size * 1.05 > zipfile.ZIP64_LIMIT) as entry:
+                    for chunk in crypto.iter_decrypted(path, dek, iv):
+                        entry.write(chunk)
+                        data = buffer.take()
+                        if data:
+                            yield data
+            yield buffer.take()
+    yield buffer.take()
+
+
+def _zip_response(db: Session, files, dek: bytes, name: str):
+    entries = list(_zip_entries(db, files))
+    headers = {
+        "Content-Disposition": _content_disposition(name, attachment=True),
+        "Cache-Control": "no-store",
+    }
+    return StreamingResponse(_stream_zip(entries, dek), media_type="application/zip", headers=headers)
+
+
+@router.post("/batch-download")
+def download_selected(
+    body: BatchDownloadBody,
+    db: Session = Depends(get_db),
+    current_user: Users = Depends(get_current_user),
+    dek: bytes = Depends(get_current_dek),
+):
+    files = [_get_owned_file(db, file_id, current_user) for file_id in dict.fromkeys(body.file_ids)]
+    return _zip_response(db, files, dek, "Vault selection.zip")
 
 
 @router.get("/download-folder/{file_id}")
@@ -670,11 +757,5 @@ def download_folder(
     if not folder.is_folder:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a folder.")
 
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
-        _walk_folder(db, folder, dek, zf, f"{folder.file_name}/")
-    archive.seek(0)
-
-    headers = {"Content-Disposition": _content_disposition(f"{folder.file_name}.zip", attachment=True)}
-    return StreamingResponse(archive, media_type="application/zip", headers=headers)
+    return _zip_response(db, [folder], dek, f"{folder.file_name}.zip")
 

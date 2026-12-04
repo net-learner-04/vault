@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Vault</title>
   <link rel="icon" href="icon/icon.png"/>
-  <link rel="stylesheet" href="css/style.css"/>
+  <link rel="stylesheet" href="css/style.css?v=classic-controls-1"/>
+  <script src="js/window-controls.js?v=classic-controls-1" defer></script>
 </head>
 <body>
   <div class="landing-desktop">
@@ -13,11 +14,7 @@
       <div class="win-titlebar">
         <img class="title-icon" src="icon/icon.png" alt=""/>
         <span class="title-text">Vault — Private Cloud Drive</span>
-        <div class="win-title-controls">
-          <button class="win-title-btn" title="Minimize">_</button>
-          <button class="win-title-btn" title="Maximize">□</button>
-          <button class="win-title-btn" title="Close">✕</button>
-        </div>
+        <vault-window-controls decorative></vault-window-controls>
       </div>
       <div class="landing-body">
         <div class="landing-icon"><img src="icon/icon.png" alt="" style="width:48px;height:48px;"/></div>

@@ -1,12 +1,7 @@
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-from dotenv import load_dotenv
-import os
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
-
-DATABASE_URL = str(os.getenv("DATABASE_URL"))
+from config import DATABASE_URL
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -23,12 +18,7 @@ def get_db():
 
 
 def run_migrations():
-    """Add columns introduced after the first release.
-
-    Alembic is listed as a dependency but no migration files ship with this
-    snapshot, so we keep an idempotent, SQLite-safe migration that only adds
-    missing columns to existing tables.
-    """
+    """Add missing columns to existing SQLite databases."""
     additions = {
         "users": {
             "dek_wrapped": "VARCHAR",

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator, EmailStr
+from pydantic import BaseModel, Field, field_validator, EmailStr
 from pydantic_core.core_schema import FieldValidationInfo
 from typing import Optional
 from datetime import datetime
@@ -7,25 +7,6 @@ from datetime import datetime
 class Token(BaseModel):
     access_token: str
     token_type: str
-
-
-class UserCreate(BaseModel):
-    name: str
-    passwd1: str
-    passwd2: str
-    email: EmailStr
-
-    @field_validator('name', 'passwd1', 'passwd2', 'email')
-    def not_empty(cls, v):
-        if not v or not v.strip():
-            raise ValueError("Blank entries are not allowed.")
-        return v
-
-    @field_validator('passwd2')
-    def passwd_check(cls, v, info: FieldValidationInfo):
-        if 'passwd1' in info.data and v != info.data['passwd1']:
-            raise ValueError("Password does not match.")
-        return v
 
 
 class AccountRequestCreate(BaseModel):
@@ -114,10 +95,6 @@ class UserVerifyPassword(BaseModel):
     password: str
 
 
-class PasswordResetRequest(BaseModel):
-    email: EmailStr
-
-
 class PasswordResetConfirm(BaseModel):
     email: EmailStr
     code: str
@@ -194,6 +171,10 @@ class BatchDeleteBody(BaseModel):
     file_ids: list[int]
 
 
+class BatchDownloadBody(BaseModel):
+    file_ids: list[int] = Field(min_length=1)
+
+
 class BatchMoveBody(BaseModel):
     file_ids: list[int]
     new_parent_id: Optional[int] = None
@@ -205,6 +186,7 @@ class FileOut(BaseModel):
     file_size: int
     file_type: Optional[str] = None
     is_folder: bool
+    has_children: bool = False
     parent_id: Optional[int] = None
     create_date: datetime
     is_starred: bool

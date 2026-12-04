@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Vault Drive</title>
   <link rel="icon" href="icon/icon.png"/>
-  <link rel="stylesheet" href="css/style.css"/>
+  <link rel="stylesheet" href="css/style.css?v=classic-controls-1"/>
+  <script src="js/window-controls.js?v=classic-controls-1" defer></script>
 </head>
 <body>
   <div class="desktop">
@@ -13,28 +14,35 @@
       <div class="win-titlebar">
         <img class="title-icon" src="icon/icon.png" alt=""/>
         <span class="title-text" id="winTitle">Vault Drive</span>
-        <div class="win-title-controls">
-          <button class="win-title-btn" id="btnMin" title="Minimize">_</button>
-          <button class="win-title-btn" id="btnMax" title="Maximize">□</button>
-          <button class="win-title-btn" id="btnClose" title="Sign out" onclick="auth.logout()">✕</button>
-        </div>
+        <vault-window-controls static-size sign-out></vault-window-controls>
       </div>
-
-      <div class="menubar"><span>File</span><span>Edit</span><span>View</span><span>Help</span></div>
 
       <div class="toolbar">
         <button class="win-btn win-btn-icon mobile-menu-btn" id="btnMenu" title="Menu">☰</button>
-        <button class="win-btn win-btn-icon" id="btnBack" title="Back">◀</button>
-        <button class="win-btn win-btn-icon" id="btnUp" title="Up">▲</button>
-        <div class="addressbar">
-          <input class="win-input" id="searchInput" placeholder="Search files..."/>
+        <button class="win-btn win-btn-icon" id="btnBack" title="Back" aria-label="Back" disabled>
+          <span class="nav-arrow" aria-hidden="true"></span>
+        </button>
+        <button class="win-btn win-btn-icon" id="btnForward" title="Forward" aria-label="Forward" disabled>
+          <span class="nav-arrow nav-arrow--right" aria-hidden="true"></span>
+        </button>
+        <div class="addressbar" id="searchBar">
+          <input class="win-input" type="search" id="searchInput" placeholder="Search files..." aria-label="Search files"/>
         </div>
         <button class="win-btn" id="btnNewFolder">New Folder</button>
         <button class="win-btn" id="btnUpload">Upload</button>
         <button class="win-btn" id="btnSelect">Select</button>
-        <button class="win-btn" id="btnEmptyTrash" style="display:none;">Empty Trash</button>
-        <button class="win-btn win-btn-icon" id="btnView" title="Toggle grid/list view">▤</button>
-        <button class="win-btn win-btn-icon" id="btnRefresh" title="Refresh">⟳</button>
+        <button class="win-btn" id="btnEmptyTrash" hidden>Empty Trash</button>
+        <button class="win-btn win-btn-icon" id="btnView" title="List View" aria-label="List View">
+          <span class="toolbar-icon toolbar-icon--list" aria-hidden="true"></span>
+        </button>
+        <button class="win-btn win-btn-icon" id="btnRefresh" title="Refresh" aria-label="Refresh">
+          <span class="toolbar-icon toolbar-icon--refresh" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="upload-progress" id="uploadStatus" hidden>
+        <div id="uploadMessage" role="status"></div>
+        <progress id="uploadProgress" max="100" value="0" aria-label="Upload progress"></progress>
       </div>
 
       <div class="app-body">
@@ -46,6 +54,7 @@
           <div class="menu-sep"></div>
           <button class="menu-item" data-mode="admin" id="navAdmin" style="display:none;">Admin</button>
           <button class="menu-item" data-mode="settings">Settings</button>
+          <button class="menu-item" type="button" id="btnSignOut">Sign out</button>
           <div class="menu-storage">
             <div>Storage</div>
             <div class="storage-bar"><div id="storageBarFill" style="width:0%"></div></div>
@@ -57,8 +66,9 @@
           <div class="content-head">
             <div class="crumbs" id="crumbs"></div>
           </div>
-          <div id="selectionBar" style="display:none;align-items:center;gap:8px;margin-bottom:8px;">
+          <div id="selectionBar" style="display:none;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
             <span id="selCount" style="font-size:13px;">0 selected</span>
+            <button class="win-btn win-btn-sm" id="btnBatchDownload">Download</button>
             <button class="win-btn win-btn-sm" onclick="batchDeleteSelected()">Delete</button>
             <button class="win-btn win-btn-sm" onclick="openBatchMove()">Move</button>
             <button class="win-btn win-btn-sm" onclick="exitSelectMode()">Cancel</button>
@@ -81,7 +91,7 @@
   <!-- MODALS -->
   <div class="modal-overlay" id="newFolderModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">New Folder</span><button class="win-title-btn" onclick="closeModal('newFolderModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">New Folder</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body">
         <div class="form-row"><label>Folder name</label><input class="win-input" id="newFolderName" placeholder="New folder"/></div>
         <div id="newFolderAlert" class="alert"></div>
@@ -92,7 +102,7 @@
 
   <div class="modal-overlay" id="renameModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">Rename</span><button class="win-title-btn" onclick="closeModal('renameModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">Rename</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body">
         <div class="form-row"><label>New name</label><input class="win-input" id="renameName"/></div>
         <div id="renameAlert" class="alert"></div>
@@ -103,7 +113,7 @@
 
   <div class="modal-overlay" id="moveModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text" id="moveTitle">Move</span><button class="win-title-btn" onclick="closeModal('moveModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text" id="moveTitle">Move</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body">
         <div class="form-row"><label>Destination folder</label><select class="win-select" id="moveTarget"></select></div>
         <div id="moveAlert" class="alert"></div>
@@ -114,7 +124,7 @@
 
   <div class="modal-overlay" id="shareModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">Share Link</span><button class="win-title-btn" onclick="closeModal('shareModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">Share Link</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body">
         <div class="form-row" style="margin-bottom:8px;">
           <label>Expires after (hours)</label>
@@ -135,7 +145,7 @@
 
   <div class="modal-overlay" id="previewModal">
     <div class="win-window modal modal-lg">
-      <div class="modal-header"><span class="title-text" id="previewTitle">Preview</span><button class="win-title-btn" onclick="closeModal('previewModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text" id="previewTitle">Preview</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body" id="previewBody" style="max-height:72vh;overflow:auto;text-align:center;"></div>
       <div class="modal-footer">
         <a id="previewDownload" class="win-btn" href="#" download>Download</a>
@@ -146,7 +156,7 @@
 
   <div class="modal-overlay" id="confirmModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">Confirm</span><button class="win-title-btn" onclick="closeModal('confirmModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">Confirm</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body"><p id="confirmText" style="font-size:12px;">Are you sure?</p></div>
       <div class="modal-footer"><button class="win-btn" onclick="closeModal('confirmModal')">Cancel</button><button class="win-btn win-btn-danger" id="confirmOkBtn" onclick="confirmAction()">OK</button></div>
     </div>
@@ -155,7 +165,7 @@
 
   <div class="modal-overlay" id="settingsModal">
     <div class="win-window modal modal-lg">
-      <div class="modal-header"><span class="title-text">Account Settings</span><button class="win-title-btn" onclick="closeModal('settingsModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">Account Settings</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body" style="max-height:70vh;overflow:auto;">
         <fieldset class="win-fieldset"><legend>Change username</legend>
           <div class="form-stack">
@@ -195,7 +205,7 @@
 
   <div class="modal-overlay" id="storageModal">
     <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">Set Storage Limit</span><button class="win-title-btn" onclick="closeModal('storageModal')">✕</button></div>
+      <div class="modal-header"><span class="title-text">Set Storage Limit</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body">
         <p id="storageTargetName" style="font-size:12px;margin-bottom:6px;"></p>
         <div class="form-row"><label>Limit in GB (empty = unlimited)</label><input class="win-input" type="number" id="storageLimitInput" min="0" step="0.1"/></div>
@@ -205,7 +215,7 @@
     </div>
   </div>
 
-  <script src="js/api.js"></script>
+  <script src="js/api.js?v=classic-controls-1"></script>
   <script>
   // ---- State ---------------------------------------------------------------
   let user = null;
@@ -216,25 +226,59 @@
   let files = [];
   let selected = new Set();
   let selectMode = false;
-  let ctxFile = null;
   let confirmCallback = null;
   let moveAction = "move";
   let moveFileId = null;
   let shareFileId = null;
   let adminTab = "users";
+  let adminUsers = [];
   let storageTargetId = null;
+  let fileRequest = 0;
+  let searchTimer = null;
+  let uploading = false;
+  let previewRequest = 0;
+  const modalOrigins = new WeakMap();
 
   // ---- Modal helpers ------------------------------------------------------
-  function openModal(id) { qs("#" + id).classList.add("open"); }
+  function activeModal() { return qs("#confirmModal.open") || qs(".modal-overlay.open"); }
+
+  function updateModalInteraction() {
+    const active = activeModal();
+    qs(".desktop").inert = Boolean(active);
+    qsa(".modal-overlay").forEach(overlay => { overlay.inert = overlay !== active; });
+  }
+
+  function openModal(id) {
+    const overlay = qs("#" + id);
+    const dialog = qs(".modal", overlay);
+    if (!overlay.classList.contains("open")) modalOrigins.set(overlay, document.activeElement);
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-label", qs(".title-text", dialog).textContent);
+    dialog.setAttribute("aria-modal", "true");
+    overlay.classList.add("open");
+    updateModalInteraction();
+    qs("vault-window-controls button", dialog)?.focus();
+  }
   function closeModal(id) {
+    const overlay = qs("#" + id);
     if (id === "previewModal") stopPreview();
-    qs("#" + id).classList.remove("open");
+    if (id === "confirmModal") confirmCallback = null;
+    overlay.classList.remove("open");
+    updateModalInteraction();
+    modalOrigins.get(overlay)?.focus();
+    modalOrigins.delete(overlay);
   }
   function closeAllModals() {
     stopPreview();
-    qsa(".modal-overlay").forEach(m => m.classList.remove("open"));
+    confirmCallback = null;
+    qsa(".modal-overlay.open").forEach(overlay => {
+      overlay.classList.remove("open");
+      modalOrigins.delete(overlay);
+    });
+    updateModalInteraction();
   }
   function stopPreview() {
+    previewRequest++;
     const body = qs("#previewBody");
     if (!body) return;
     const video = body.querySelector("video");
@@ -252,46 +296,57 @@
   async function init() {
     if (!auth.require()) return;
     await loadMe();
+    if (!user) return;
     bindEvents();
-    setMode("drive");
+    updateViewButton();
+    if (!history.state?.vault) {
+      const entry = {key: String(Date.now()), index: 0, mode: "drive", path: []};
+      history.replaceState({vault: entry}, "");
+      rememberHistoryEnd(entry);
+    }
+    showLocation(history.state.vault);
   }
 
   async function loadMe() {
     const res = await apiFetch("/api/user/me");
-    if (!res) return;
+    if (!res?.ok) return;
     user = await res.json();
-    auth.setUser({name: user.name, is_admin: user.is_admin, id: user.id});
     qs("#winTitle").textContent = `Vault Drive - ${user.name}`;
     qs("#statusUser").textContent = user.name + (user.is_admin ? " (Admin)" : "");
     if (user.is_admin) qs("#navAdmin").style.display = "flex";
     loadStats();
   }
 
-  function setMode(m) {
-    mode = m;
-    qsa(".menu-item[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
-    resetSelection();
-    const inTrash = m === "trash";
-    qs("#btnSelect").style.display = inTrash ? "none" : "";
-    qs("#btnEmptyTrash").style.display = inTrash ? "" : "none";
-    currentFolderId = null;
-    breadcrumb = [];
-    if (m === "admin") renderAdmin();
-    else loadFiles();
-  }
-
   // ---- Loading + rendering ------------------------------------------------
+  function canBrowseFiles() { return mode === "drive" || mode === "starred"; }
+
   async function loadFiles() {
-    let res;
-    if (mode === "drive") res = await apiFetch(`/api/file/list${currentFolderId ? `?parent_id=${currentFolderId}` : ""}`);
-    else if (mode === "starred") res = await apiFetch("/api/file/starred");
-    else if (mode === "trash") res = await apiFetch("/api/file/trash");
-    else if (mode === "shares") res = await apiFetch("/api/file/shares");
-    if (!res) return;
-    files = await res.json();
-    renderFiles();
-    renderBreadcrumb();
-    loadStats();
+    const request = ++fileRequest;
+    const search = canBrowseFiles() ? qs("#searchInput").value.trim() : "";
+    const paths = {
+      drive: `/api/file/list${currentFolderId ? `?parent_id=${currentFolderId}` : ""}`,
+      starred: "/api/file/starred",
+      trash: "/api/file/trash",
+      shares: "/api/file/shares"
+    };
+    const path = search ? `/api/file/search?q=${encodeURIComponent(search)}` : paths[mode];
+    if (!path) return;
+    try {
+      const res = await apiFetch(path);
+      if (!res) return;
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (request !== fileRequest) return;
+      files = search && mode === "starred" ? data.filter(file => file.is_starred) : data;
+      renderFiles();
+      if (search) qs("#crumbs").textContent = "Search results";
+      else renderBreadcrumb();
+      loadStats();
+    } catch {
+      if (request !== fileRequest) return;
+      qs("#fileList").textContent = "Could not load files.";
+      qs("#statusItems").textContent = "Load failed";
+    }
   }
 
   function renderBreadcrumb() {
@@ -306,7 +361,8 @@
 
   function renderFiles() {
     const list = qs("#fileList");
-    list.className = "file-grid" + (view === "list" ? " list-view" : "");
+    list.className = "file-grid";
+    list.classList.toggle("list-view", !canBrowseFiles() || view === "list");
     if (mode === "shares") { renderShares(list); return; }
     if (mode === "trash") { renderTrash(list); return; }
     if (!files.length) { list.innerHTML = emptyHtml(); qs("#statusItems").textContent = "0 items"; return; }
@@ -318,7 +374,7 @@
   function fileTileHtml(f) {
     const meta = f.is_folder ? "Folder" : formatSize(f.file_size);
     return `<div class="file-tile${selected.has(f.id) ? " selected" : ""}" data-id="${f.id}" onclick="onItemClick(${f.id})" oncontextmenu="openCtx(event, ${f.id})">
-      <div class="file-thumb">${fileIcon(f.file_type, f.is_folder, 32)}</div>
+      <div class="file-thumb">${fileIcon(f, 32)}</div>
       <div class="file-name">${escapeHtml(f.file_name)}${f.is_starred ? " *" : ""}</div>
       <div class="file-meta">${meta}</div>
     </div>`;
@@ -327,11 +383,11 @@
   function fileRowHtml(f) {
     const meta = f.is_folder ? "Folder" : formatSize(f.file_size);
     return `<div class="file-row${selected.has(f.id) ? " selected" : ""}" data-id="${f.id}" onclick="onItemClick(${f.id})" oncontextmenu="openCtx(event, ${f.id})">
-      <div class="file-thumb">${fileIcon(f.file_type, f.is_folder, 18)}</div>
+      <div class="file-thumb">${fileIcon(f, 18)}</div>
       <div class="file-name">${escapeHtml(f.file_name)}${f.is_starred ? " *" : ""}</div>
       <div class="file-meta">${meta}</div>
       <div class="file-meta">${formatDate(f.create_date)}</div>
-      <div class="file-meta">${f.file_type || ""}</div>
+      <div class="file-meta">${escapeHtml(f.file_type || "")}</div>
     </div>`;
   }
 
@@ -339,11 +395,11 @@
     if (!files.length) { list.innerHTML = emptyHtml(); qs("#statusItems").textContent = "0 items"; return; }
     list.innerHTML = files.map(f => `
       <div class="file-row">
-        <div class="file-thumb">${fileIcon(f.file_type, f.is_folder, 18)}</div>
+        <div class="file-thumb">${fileIcon(f, 18)}</div>
         <div class="file-name">${escapeHtml(f.file_name)}</div>
         <div class="file-meta">${formatSize(f.file_size)}</div>
         <div class="file-meta">${formatDate(f.deleted_at || f.create_date)}</div>
-        <div style="display:flex;gap:4px;justify-content:flex-end;">
+        <div class="file-row-actions">
           <button class="win-btn win-btn-sm" onclick="restoreFile(${f.id})">Restore</button>
           <button class="win-btn win-btn-sm win-btn-danger" onclick="permanentDelete(${f.id})">Delete</button>
         </div>
@@ -359,7 +415,7 @@
         <div class="file-name">/shared/${escapeHtml(s.token.slice(0, 10))}…</div>
         <div class="file-meta">expires ${formatDate(s.expire_at)}</div>
         <div class="file-meta"></div>
-        <div style="display:flex;gap:4px;justify-content:flex-end;">
+        <div class="file-row-actions">
           <button class="win-btn win-btn-sm" onclick="copyShare('${s.token}')">Copy</button>
           <button class="win-btn win-btn-sm" onclick="openShared('${s.token}')">Open</button>
           <button class="win-btn win-btn-sm win-btn-danger" onclick="revokeShare('${s.token}')">Revoke</button>
@@ -369,6 +425,9 @@
   }
 
   function emptyHtml() {
+    if (canBrowseFiles() && qs("#searchInput").value.trim()) {
+      return '<div class="empty"><h3>No matching files</h3><p>Try a different search.</p></div>';
+    }
     const map = {
       drive: ["This folder is empty", "Upload files or create a new folder"],
       starred: ["No starred files", "Star files to find them quickly"],
@@ -380,22 +439,91 @@
   }
 
   // ---- Navigation ---------------------------------------------------------
-  function enterFolder(id) {
+  function rememberHistoryEnd(entry) {
+    sessionStorage.setItem("vault_history_end", `${entry.key}:${entry.index}`);
+  }
+
+  function updateHistoryButtons() {
+    const entry = history.state.vault;
+    const [key, end] = (sessionStorage.getItem("vault_history_end") || "").split(":");
+    qs("#btnBack").disabled = entry.index === 0;
+    qs("#btnForward").disabled = entry.key !== key || entry.index >= Number(end);
+  }
+
+  function showLocation(entry) {
+    fileRequest++;
+    clearTimeout(searchTimer);
+    qs("#searchInput").value = "";
+    closeCtx();
+    closeAllModals();
+    toggleSidebar(false);
+    resetSelection();
+    mode = entry.mode === "admin" && !user.is_admin ? "drive" : entry.mode;
+    breadcrumb = entry.path;
+    currentFolderId = breadcrumb.at(-1)?.id ?? null;
+    files = [];
+    updateHistoryButtons();
+    qsa(".menu-item[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+    qs("#btnNewFolder").hidden = mode !== "drive";
+    qs("#btnUpload").hidden = mode !== "drive";
+    qs("#searchBar").hidden = !canBrowseFiles();
+    qs("#btnSelect").hidden = !canBrowseFiles();
+    qs("#btnView").hidden = !canBrowseFiles();
+    qs("#btnEmptyTrash").hidden = mode !== "trash";
+    qs("#dropZone").style.display = "none";
+    if (mode === "admin") {
+      renderAdmin();
+    } else {
+      renderBreadcrumb();
+      qs("#fileList").textContent = "Loading...";
+      qs("#statusItems").textContent = "Loading...";
+      loadFiles();
+    }
+  }
+
+  function navigate(nextMode, path = []) {
+    const current = history.state.vault;
+    if (nextMode === mode && (path.at(-1)?.id ?? null) === currentFolderId) {
+      if (qs("#searchInput").value) showLocation(current);
+      return;
+    }
+    const entry = {key: current.key, index: current.index + 1, mode: nextMode, path};
+    history.pushState({vault: entry}, "");
+    rememberHistoryEnd(entry);
+    showLocation(entry);
+  }
+
+  async function enterFolder(id) {
     const f = files.find(x => x.id === id);
-    breadcrumb.push({id, name: f ? f.file_name : ""});
-    currentFolderId = id;
-    resetSelection();
-    loadFiles();
+    if (!f) return;
+    const folder = {id, name: f.file_name};
+    if (mode === "drive" && f.parent_id === currentFolderId) {
+      navigate("drive", [...breadcrumb, folder]);
+      return;
+    }
+    if (f.parent_id === null) {
+      navigate("drive", [folder]);
+      return;
+    }
+    const request = fileRequest;
+    try {
+      const res = await apiFetch("/api/file/folders");
+      if (!res) return;
+      if (!res.ok) throw new Error();
+      const folders = new Map((await res.json()).map(item => [item.id, item]));
+      if (request !== fileRequest) return;
+      const path = [folder];
+      for (let parent = folders.get(f.parent_id); parent; parent = folders.get(parent.parent_id)) {
+        path.push({id: parent.id, name: parent.file_name});
+        folders.delete(parent.id);
+      }
+      navigate("drive", path.reverse());
+    } catch {
+      if (request === fileRequest) toast("Could not open the folder.", "error");
+    }
   }
-  function goUp() {
-    if (mode !== "drive" || !breadcrumb.length) return;
-    breadcrumb.pop();
-    currentFolderId = breadcrumb.length ? breadcrumb[breadcrumb.length - 1].id : null;
-    resetSelection();
-    loadFiles();
-  }
-  function goRoot() { breadcrumb = []; currentFolderId = null; resetSelection(); loadFiles(); }
-  function jumpTo(i) { breadcrumb = breadcrumb.slice(0, i + 1); currentFolderId = breadcrumb[i].id; resetSelection(); loadFiles(); }
+  function goRoot() { navigate("drive"); }
+  function jumpTo(i) { navigate("drive", breadcrumb.slice(0, i + 1)); }
 
   // ---- Open / preview / download -----------------------------------------
   function openFile(id) {
@@ -408,6 +536,7 @@
   }
 
   function openPreview(f) {
+    const request = ++previewRequest;
     const t = f.file_type || "";
     const url = mediaUrl(f.id);
     qs("#previewTitle").textContent = f.file_name;
@@ -416,16 +545,37 @@
     if (t.startsWith("image/")) body.innerHTML = `<img src="${url}" style="max-width:100%;height:auto;"/>`;
     else if (t.startsWith("video/")) body.innerHTML = `<video src="${url}" controls style="max-width:100%;"></video>`;
     else if (t === "application/pdf") body.innerHTML = `<iframe src="${url}" style="width:100%;height:60vh;border:none;"></iframe>`;
-    else if (t.startsWith("text/")) fetch(url).then(r => r.text()).then(txt => { body.innerHTML = `<pre style="text-align:left;white-space:pre-wrap;">${escapeHtml(txt)}</pre>`; });
+    else if (t.startsWith("text/")) {
+      body.textContent = "Loading preview...";
+      fetch(url).then(async response => {
+        if (!response.ok) throw new Error();
+        const text = await response.text();
+        if (request !== previewRequest) return;
+        const preview = document.createElement("pre");
+        preview.style.cssText = "text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;";
+        preview.textContent = text;
+        body.replaceChildren(preview);
+      }).catch(() => {
+        if (request === previewRequest) body.textContent = "Could not load the preview.";
+      });
+    }
     else body.innerHTML = `<p>No preview available.</p>`;
     openModal("previewModal");
+  }
+
+  function updateViewButton() {
+    const button = qs("#btnView");
+    const nextView = view === "grid" ? "list" : "grid";
+    button.title = nextView === "list" ? "List View" : "Grid View";
+    button.setAttribute("aria-label", button.title);
+    qs(".toolbar-icon", button).className = `toolbar-icon toolbar-icon--${nextView}`;
   }
 
   function toggleView() {
     view = view === "grid" ? "list" : "grid";
     localStorage.setItem("vault_view", view);
-    qs("#btnView").textContent = view === "grid" ? "▤" : "▦";
-    renderFiles();
+    updateViewButton();
+    if (mode !== "admin") renderFiles();
   }
 
   // ---- Selection ----------------------------------------------------------
@@ -460,6 +610,37 @@
     if (!selected.size) { bar.style.display = "none"; return; }
     bar.style.display = "flex";
     qs("#selCount").textContent = `${selected.size} selected`;
+  }
+  async function batchDownloadSelected() {
+    const ids = Array.from(selected);
+    if (!ids.length) return;
+    const button = qs("#btnBatchDownload");
+    button.disabled = true;
+    button.textContent = "Preparing...";
+    try {
+      const res = await apiFetch("/api/file/batch-download", {
+        method: "POST",
+        body: JSON.stringify({file_ids: ids})
+      });
+      if (!res) return;
+      if (!res.ok) {
+        const {detail} = await res.json().catch(() => ({}));
+        throw new Error(typeof detail === "string" ? detail : "Could not download the selection.");
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Vault selection.zip";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      toast(error.message || "Could not download the selection.", "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Download";
+    }
   }
   async function batchDeleteSelected() {
     const ids = Array.from(selected);
@@ -507,7 +688,7 @@
   function openCtx(e, id) {
     e.preventDefault();
     e.stopPropagation();
-    ctxFile = files.find(x => x.id === id);
+    const ctxFile = files.find(x => x.id === id);
     if (!ctxFile) return;
     const items = [
       {label: "Open", act: () => openFile(id)},
@@ -598,7 +779,6 @@
   function confirmAction() {
     const cb = confirmCallback;
     closeModal("confirmModal");
-    confirmCallback = null;
     if (cb) cb();
   }
 
@@ -687,30 +867,70 @@
   // ---- Upload / search ----------------------------------------------------
   function openUpload() { qs("#fileInput").click(); }
   async function uploadFiles(fileList) {
-    if (!fileList || !fileList.length) return;
-    for (const f of fileList) {
-      const fd = new FormData();
-      fd.append("file", f);
-      const url = `/api/file/upload${currentFolderId ? `?parent_id=${currentFolderId}` : ""}`;
-      const res = await apiFetch(url, {method: "POST", body: fd});
-      if (res && !res.ok) { const d = await res.json().catch(() => ({})); toast(d.detail || `Failed to upload ${f.name}`, "error"); }
+    if (mode !== "drive") return;
+    const batch = Array.from(fileList || []);
+    if (!batch.length) return;
+    if (uploading) {
+      toast("Wait for the current upload to finish.");
+      return;
     }
-    toast("Upload complete.", "success");
-    loadFiles();
+    uploading = true;
+    const parent = currentFolderId;
+    const path = `/api/file/upload${parent ? `?parent_id=${parent}` : ""}`;
+    const status = qs("#uploadStatus");
+    const progress = qs("#uploadProgress");
+    const message = qs("#uploadMessage");
+    const button = qs("#btnUpload");
+    const totalBytes = batch.reduce((sum, file) => sum + file.size, 0);
+    const weight = file => totalBytes ? file.size : 1;
+    const total = totalBytes || batch.length;
+    let processed = 0;
+    let uploaded = 0;
+    progress.value = 0;
+    button.disabled = true;
+    status.hidden = false;
+    try {
+      for (const [index, file] of batch.entries()) {
+        const label = `${index + 1}/${batch.length} · ${file.name}`;
+        message.textContent = `Uploading ${label}`;
+        try {
+          const xhr = await uploadFile(path, file, fraction => {
+            progress.value = (processed + weight(file) * fraction) * 100 / total;
+          }, () => {
+            progress.value = (processed + weight(file)) * 100 / total;
+            message.textContent = `Saving ${label}…`;
+          });
+          if (xhr.status === 401) { auth.logout(); return; }
+          if (xhr.status < 200 || xhr.status >= 300) {
+            const detail = xhr.response?.detail;
+            throw new Error(typeof detail === "string" ? detail : `Failed to upload ${file.name}.`);
+          }
+          uploaded++;
+        } catch (error) {
+          toast(error.message, "error");
+        }
+        processed += weight(file);
+        progress.value = processed * 100 / total;
+      }
+      if (uploaded === batch.length) toast(`Upload complete (${uploaded}/${batch.length}).`, "success");
+      else toast(`Uploaded ${uploaded}/${batch.length} files.`, "error");
+      if (uploaded) {
+        if (mode === "drive" && parent === currentFolderId) loadFiles();
+        else loadStats();
+      }
+    } finally {
+      status.hidden = true;
+      button.disabled = false;
+      uploading = false;
+    }
   }
 
-  let searchTimer = null;
   function onSearchInput() {
     clearTimeout(searchTimer);
-    const q = qs("#searchInput").value.trim();
-    searchTimer = setTimeout(async () => {
-      if (!q) { loadFiles(); return; }
-      const res = await apiFetch(`/api/file/search?q=${encodeURIComponent(q)}`);
-      if (!res) return;
-      files = await res.json();
-      renderFiles();
-      qs("#crumbs").innerHTML = `<span class="crumb">Search results</span>`;
-    }, 250);
+    fileRequest++;
+    resetSelection();
+    renderFiles();
+    searchTimer = setTimeout(loadFiles, 250);
   }
 
   // ---- Admin --------------------------------------------------------------
@@ -732,9 +952,11 @@
   async function loadUsers() {
     const body = qs("#adminBody");
     const [usersRes, cfgRes] = await Promise.all([apiFetch("/api/admin/users"), apiFetch("/api/admin/config")]);
-    if (!usersRes) return;
+    if (!usersRes?.ok || !body?.isConnected) return;
     const users = await usersRes.json();
-    const cfg = cfgRes ? await cfgRes.json() : {max_account: 0};
+    const cfg = cfgRes?.ok ? await cfgRes.json() : {max_account: 0};
+    if (!body.isConnected) return;
+    adminUsers = users;
     const slots = Math.max(0, cfg.max_account - users.filter(u => !u.is_admin).length);
     body.innerHTML = `
       <div style="margin-bottom:10px;font-size:12px;">${slots} of ${cfg.max_account} member slots available</div>
@@ -751,12 +973,12 @@
     if (u.locked_until && new Date(u.locked_until) > new Date()) status = `<span class="badge badge-locked">Locked</span>`;
     const role = u.is_admin ? `<span class="badge badge-admin">Admin</span>` : `<span class="badge badge-member">Member</span>`;
     const actions = [];
-    actions.push(`<button class="win-btn win-btn-sm" onclick="openStorageModal(${u.id},'${u.name.replace(/'/g, "\\'")}',${u.storage_limit || 'null'})">Limit</button>`);
+    actions.push(`<button class="win-btn win-btn-sm" onclick="openStorageModal(${u.id})">Limit</button>`);
     if (!u.is_admin && !self) {
       if (u.is_dormant) actions.push(`<button class="win-btn win-btn-sm" onclick="adminDormantUnlock(${u.id})">Reactivate</button>`);
       else if (u.locked_until && new Date(u.locked_until) > new Date()) actions.push(`<button class="win-btn win-btn-sm" onclick="adminUnlock(${u.id})">Unlock</button>`);
       else actions.push(`<button class="win-btn win-btn-sm" onclick="adminLock(${u.id})">Lock</button>`);
-      actions.push(`<button class="win-btn win-btn-sm win-btn-danger" onclick="adminDeleteUser(${u.id},'${u.name.replace(/'/g, "\\'")}')">Delete</button>`);
+      actions.push(`<button class="win-btn win-btn-sm win-btn-danger" onclick="adminDeleteUser(${u.id})">Delete</button>`);
     }
     return `<tr>
       <td>${escapeHtml(u.name)}</td>
@@ -801,27 +1023,34 @@
   async function adminLock(id) { await apiFetch(`/api/admin/users/${id}/lock`, {method: "PATCH"}); loadUsers(); }
   async function adminUnlock(id) { await apiFetch(`/api/admin/users/${id}/unlock`, {method: "PATCH"}); loadUsers(); }
   async function adminDormantUnlock(id) { await apiFetch(`/api/admin/users/${id}/dormant-unlock`, {method: "PATCH"}); loadUsers(); }
-  function adminDeleteUser(id, name) {
-    confirmText(`Delete user "${name}" and all their files?`, async () => {
+  function adminDeleteUser(id) {
+    const target = adminUsers.find(member => member.id === id);
+    if (!target) return;
+    confirmText(`Delete user "${target.name}" and all their files?`, async () => {
       const res = await apiFetch(`/api/admin/users/${id}`, {method: "DELETE"});
       if (res && res.ok) { toast("User deleted.", "success"); loadUsers(); }
     });
   }
-  function openStorageModal(id, name, current) {
+  function openStorageModal(id) {
+    const target = adminUsers.find(member => member.id === id);
+    if (!target) return;
     storageTargetId = id;
-    qs("#storageTargetName").textContent = `Set storage limit for "${name}"`;
-    qs("#storageLimitInput").value = current ? (current / 1073741824).toFixed(1) : "";
+    qs("#storageTargetName").textContent = `Set storage limit for "${target.name}"`;
+    qs("#storageLimitInput").value = target.storage_limit ? (target.storage_limit / 1073741824).toFixed(1) : "";
     hideAlert(qs("#storageAlert"));
     openModal("storageModal");
   }
   async function submitStorageLimit() {
     const val = qs("#storageLimitInput").value.trim();
-    const limitGb = val === "" ? null : parseFloat(val);
-    if (val !== "" && (isNaN(limitGb) || limitGb <= 0)) { showAlert(qs("#storageAlert"), "Enter a valid number."); return; }
-    const params = limitGb !== null ? `?limit_gb=${limitGb}` : "?limit_gb=";
+    const limitGb = val === "" ? null : Number(val);
+    if (limitGb !== null && (!Number.isFinite(limitGb) || limitGb <= 0 || limitGb >= 2 ** 33)) {
+      showAlert(qs("#storageAlert"), "Enter a valid number of GB."); return;
+    }
+    const params = limitGb !== null ? `?limit_gb=${limitGb}` : "";
     const res = await apiFetch(`/api/admin/users/${storageTargetId}/storage-limit${params}`, {method: "PATCH"});
-    if (res && res.ok) { closeModal("storageModal"); toast("Storage limit updated.", "success"); loadUsers(); }
-    else { const d = await res.json(); showAlert(qs("#storageAlert"), d.detail || "Failed."); }
+    if (!res) return;
+    if (res.ok) { closeModal("storageModal"); toast("Storage limit updated.", "success"); loadUsers(); }
+    else showAlert(qs("#storageAlert"), await responseMessage(res, "Could not update the storage limit."));
   }
 
   // ---- Settings -----------------------------------------------------------
@@ -872,14 +1101,26 @@
   // ---- Events -------------------------------------------------------------
   function bindEvents() {
     qs("#btnMenu").addEventListener("click", () => toggleSidebar());
-    qs("#btnBack").addEventListener("click", () => { if (mode === "drive" && breadcrumb.length) goUp(); });
-    qs("#btnUp").addEventListener("click", goUp);
+    qs("#btnBack").addEventListener("click", () => history.back());
+    qs("#btnForward").addEventListener("click", () => history.forward());
+    window.addEventListener("popstate", event => {
+      if (event.state?.vault) showLocation(event.state.vault);
+    });
+    window.addEventListener("pageshow", () => {
+      if (auth.require()) updateHistoryButtons();
+    });
+    qs("#btnSignOut").addEventListener("click", () => auth.logout());
     qs("#btnNewFolder").addEventListener("click", openNewFolder);
     qs("#btnUpload").addEventListener("click", openUpload);
     qs("#btnSelect").addEventListener("click", () => { if (selectMode) exitSelectMode(); else enterSelectMode(); });
+    qs("#btnBatchDownload").addEventListener("click", batchDownloadSelected);
     qs("#btnEmptyTrash").addEventListener("click", emptyTrash);
     qs("#btnView").addEventListener("click", toggleView);
-    qs("#btnRefresh").addEventListener("click", () => { if (mode === "admin") renderAdmin(); else loadFiles(); });
+    qs("#btnRefresh").addEventListener("click", () => {
+      clearTimeout(searchTimer);
+      if (mode === "admin") renderAdmin();
+      else loadFiles();
+    });
     qs("#searchInput").addEventListener("input", onSearchInput);
     qs("#fileInput").addEventListener("change", e => { uploadFiles(e.target.files); e.target.value = ""; });
 
@@ -887,19 +1128,48 @@
       const m = b.dataset.mode;
       toggleSidebar(false);
       if (m === "settings") openSettings();
-      else setMode(m);
+      else navigate(m);
     }));
 
     const dz = qs("#dropZone");
     let dragDepth = 0;
-    window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; dz.style.display = "flex"; });
-    window.addEventListener("dragleave", e => { e.preventDefault(); dragDepth--; if (dragDepth <= 0) { dragDepth = 0; dz.style.display = "none"; } });
-    window.addEventListener("dragover", e => e.preventDefault());
-    window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; dz.style.display = "none"; if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
+    const isFileDrag = event => event.dataTransfer?.types.includes("Files");
+    window.addEventListener("dragenter", event => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      if (mode !== "drive") return;
+      if (dz.style.display === "none") dragDepth = 0;
+      dragDepth++;
+      dz.style.display = "flex";
+    });
+    window.addEventListener("dragleave", () => {
+      if (dragDepth > 0 && --dragDepth === 0) dz.style.display = "none";
+    });
+    window.addEventListener("dragover", event => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = mode === "drive" ? "copy" : "none";
+    });
+    window.addEventListener("drop", event => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      dragDepth = 0;
+      dz.style.display = "none";
+      uploadFiles(event.dataTransfer.files);
+    });
 
-    document.addEventListener("keydown", e => { if (e.key === "Escape") { closeCtx(); closeAllModals(); } });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      closeCtx();
+      const overlay = activeModal();
+      if (overlay) closeModal(overlay.id);
+      else toggleSidebar(false);
+    });
   }
 
+  document.addEventListener("vault-window-close", event => {
+    closeModal(event.target.closest(".modal-overlay").id);
+  });
   init();
 
 
