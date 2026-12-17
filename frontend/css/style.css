@@ -322,20 +322,11 @@ button.win-title-btn:active::before, button.win-title-btn:active::after { transl
 .menu-item.active { background: var(--navy); color: var(--white); font-weight: bold; }
 .menu-sep { height: 2px; margin: 4px 2px; background: var(--shadow); box-shadow: 0 1px 0 var(--white); }
 .sidebar .menu-item { padding: 6px 8px; gap: 9px; }
-.sidebar .menu-item img, .sidebar [data-mode="starred"]::before {
+.sidebar .menu-item img {
   width: 32px;
   height: 32px;
   flex: none;
-}
-.sidebar .menu-item img { image-rendering: pixelated; }
-.sidebar [data-mode="starred"]::before {
-  content: "★";
-  display: inline-grid;
-  place-items: center;
-  line-height: 1;
-  font-size: 28px;
-  color: #ffe052;
-  text-shadow: 1px 1px #604b00, -1px -1px #745a00;
+  image-rendering: pixelated;
 }
 .menu-storage { margin-top: auto; padding: 12px 8px; font-size: 13px; border-top: 1px solid var(--shadow); box-shadow: inset 0 1px white; }
 .menu-storage > :first-child { font-weight: bold; margin-bottom: 4px; }
