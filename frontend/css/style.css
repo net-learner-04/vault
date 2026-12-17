@@ -464,7 +464,6 @@ button.win-title-btn:active::before, button.win-title-btn:active::after { transl
 }
 .empty h3 { font-size: 17px; color: var(--text); }
 .empty p { font-size: 14px; }
-.empty img { image-rendering: pixelated; margin-bottom: 5px; }
 
 /* Status bar --------------------------------------------------------------- */
 .statusbar {

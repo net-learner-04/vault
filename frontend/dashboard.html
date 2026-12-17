@@ -490,7 +490,7 @@
     };
     const [h, p] = map[mode] || map.drive;
     if (mode === "drive") {
-      return `<div class="empty"><img src="icon/directory.png" alt="" width="48" height="48"/>
+        return `<div class="empty">
         <h3>${h}</h3><p>Drop files here or choose them from your device.</p>
         <button class="win-btn" onclick="openUpload()">Choose files</button></div>`;
     }
