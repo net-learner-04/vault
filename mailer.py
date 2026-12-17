@@ -2,14 +2,15 @@ from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 from datetime import datetime, timedelta
 from config import SENDGRID_API_KEY, MAIL_FROM, MAIL_FROM_NAME
-import random
-import string
+import secrets
+from threading import Lock
 
 verify_store = {}
+_lock = Lock()
 
 
-def _generate_code(length=6):
-    return ''.join(random.choices(string.digits, k=length))
+def _generate_code():
+    return f"{secrets.randbelow(1000000):06d}"
 
 
 def _build_html(title: str, message: str, code: str, expire_minutes: int):
@@ -97,13 +98,21 @@ def _send_email(to: str, subject: str, html: str):
     sg.send(message)
 
 
+def invalidate(email):
+    with _lock:
+        verify_store.pop(email, None)
+
+
 def send_reset_code(to: str):
-    code = _generate_code()
-    verify_store[to] = {
-        "code": code,
-        "expire": datetime.now() + timedelta(minutes=5),
-        "type": "reset"
-    }
+    now = datetime.now()
+    with _lock:
+        previous = verify_store.get(to)
+        if previous and previous["resend"] > now:
+            return
+        code = _generate_code()
+        verify_store[to] = {"code": code, "attempts": 5,
+                            "resend": now + timedelta(minutes=1),
+                            "expire": now + timedelta(minutes=5)}
     html = _build_html(
         title="Password Reset",
         message="Reset your password",
@@ -114,15 +123,17 @@ def send_reset_code(to: str):
 
 
 def verify_code(email: str, code: str, code_type: str = None):
-    entry = verify_store.get(email)
-    if not entry:
-        return False
-    if datetime.now() > entry["expire"]:
+    with _lock:
+        entry = verify_store.get(email)
+        if not entry or code_type != "reset":
+            return False
+        if datetime.now() >= entry["expire"]:
+            del verify_store[email]
+            return False
+        if not entry["attempts"]:
+            return False
+        entry["attempts"] -= 1
+        if not secrets.compare_digest(entry["code"].encode(), code.encode()):
+            return False
         del verify_store[email]
-        return False
-    if code_type and entry.get("type") != code_type:
-        return False
-    if entry["code"] != code:
-        return False
-    del verify_store[email]
-    return True
+        return True
