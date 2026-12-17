@@ -1,0 +1,197 @@
+// Transfers stay bound to their original destination while the drive is browsed.
+function openUpload() {
+  if (!uploading) openModal("uploadModal");
+}
+
+function chooseUpload(folder) {
+  closeModal("uploadModal");
+  qs(folder ? "#folderInput" : "#fileInput").click();
+}
+
+function sendPart(path, blob, state, report, method) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    state.xhr = xhr;
+    xhr.open(method, path);
+    xhr.responseType = "json";
+    xhr.setRequestHeader("X-Vault", "browser");
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable && e.total) report(e.loaded / e.total);
+    };
+    xhr.upload.onload = () => {
+      if (method === "POST") state.saving();
+    };
+    xhr.onload = () => {
+      if (xhr.status === 401) auth.clear();
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+      else reject(new Error(xhr.response?.detail || "Could not save this file."));
+    };
+    xhr.onerror = () => reject(new Error("Connection lost. Check the destination before retrying."));
+    xhr.onabort = () => reject(new Error("Transfer canceled."));
+    const body = new FormData();
+    body.append("file", blob);
+    xhr.send(body);
+  });
+}
+
+async function transfer(file, parent, state, report) {
+  const params = new URLSearchParams();
+  if (parent) params.set("parent_id", parent);
+  const name = file.webkitRelativePath || file.name;
+  const policy = qs("#conflictMode").value;
+  let replace = false;
+  if (policy === "replace") {
+    const check = new URLSearchParams(params);
+    check.set("filename", name);
+    const result = await apiFetch("/api/file/upload-check?" + check, {quiet:true});
+    if (!result?.ok) throw new Error("Could not check for duplicate files.");
+    const {id} = await result.json();
+    replace = id && confirm('Replace "' + name + '" and revoke existing links? Cancel keeps both files.');
+    if (replace) params.set("expected", id);
+  }
+  if (state.canceled) throw new Error("Canceled");
+  params.set("conflict", replace ? "replace" : "rename");
+  if (file.size <= 4 * 1024 * 1024) {
+    params.set("relative", name);
+    return sendPart("/api/file/upload?" + params, file, state, report, "POST");
+  }
+  const replacing = replace ? "&replacing=" + params.get("expected") : "";
+  const path = "/api/file/transfers?size=" + file.size + replacing;
+  let start = await apiFetch(path, {method: "POST", quiet: true});
+  if (start?.status === 409 && confirm("Cancel the previous upload from this account and start this one?")) {
+    start = await apiFetch(path + "&discard=true", {method:"POST", quiet:true});
+  }
+  if (!start?.ok) throw new Error(await responseMessage(start, "Could not start transfer."));
+  const {key, part} = await start.json();
+  const url = "/api/file/transfers/" + key;
+  const abandon = () => fetch(url, {method:"DELETE", headers:{"X-Vault":"browser"}, keepalive:true}).catch(() => {});
+  window.addEventListener("pagehide", abandon);
+  let finished = false;
+  try {
+    for (let offset = 0; offset < file.size; offset += part) {
+      await state.wait();
+      const chunk = file.slice(offset, offset + part);
+      await sendPart(url + "?offset=" + offset, chunk, state,
+        ratio => report((offset + ratio * chunk.size) / file.size), "PUT");
+    }
+    await state.wait();
+    state.saving();
+    params.set("filename", name);
+    params.set("mime", file.type);
+    const response = await apiFetch(url + "/finish?" + params, {method: "POST", quiet: true});
+    if (!response?.ok) throw new Error(await responseMessage(response, "Could not save file."));
+    finished = true;
+    return await response.json();
+  } finally {
+    window.removeEventListener("pagehide", abandon);
+    if (!finished) await apiFetch(url, {method: "DELETE", quiet: true});
+  }
+}
+
+async function uploadFiles(fileList, destination = breadcrumb) {
+  const batch = Array.from(fileList || []);
+  if (!batch.length) return;
+  if (uploading) return toast("Wait for the current upload to finish.");
+  uploading = true;
+  const folder = destination.at(-1)?.name || "My Drive";
+  const parent = destination.at(-1)?.id ?? null;
+  const status = qs("#uploadStatus"), progress = qs("#uploadProgress");
+  const message = qs("#uploadMessage"), percent = qs("#uploadPercent"), info = qs("#uploadInfo");
+  const errors = qs("#uploadErrors"), retry = qs("#uploadRetry"), dismiss = qs("#uploadDismiss");
+  const cancel = qs("#uploadCancel"), pause = qs("#uploadPause");
+  const failures = [];
+  const total = batch.reduce((sum, f) => sum + f.size, 0);
+  let processed = 0, saved = 0, count = 0, savedName, label;
+  let resume, started = performance.now(), pausedAt, pausedTime = 0;
+  const state = {
+    async wait() {
+      if (state.paused) {
+        message.textContent = "Paused · " + label;
+        await new Promise(resolve => { resume = resolve; });
+      }
+      if (state.canceled) throw new Error("Canceled");
+      message.textContent = "Uploading " + label;
+    },
+    saving() {
+      message.textContent = "Saving " + label;
+      cancel.disabled = true;
+      pause.disabled = true;
+    }
+  };
+  pause.onclick = () => {
+    state.paused = !state.paused;
+    pause.textContent = state.paused ? "Resume" : "Pause";
+    if (state.paused) {
+      pausedAt = performance.now();
+      message.textContent = "Pausing after this part…";
+    } else {
+      pausedTime += performance.now() - pausedAt;
+      resume?.();
+    }
+  };
+  cancel.onclick = () => {
+    state.canceled = true;
+    state.paused = false;
+    state.xhr?.abort();
+    resume?.();
+  };
+  retry.onclick = null;
+  errors.replaceChildren();
+  errors.hidden = retry.hidden = dismiss.hidden = true;
+  status.dataset.state = "active";
+  qs("#btnUpload").disabled = true;
+  status.hidden = progress.hidden = percent.hidden = cancel.hidden = pause.hidden = false;
+  pause.textContent = "Pause";
+  try {
+    for (const [index, file] of batch.entries()) {
+      label = (index + 1) + " of " + batch.length + " · " + file.name;
+      cancel.disabled = false;
+      pause.disabled = file.size <= 4 * 1024 * 1024 && index === batch.length - 1;
+      const report = fraction => {
+        const bytes = processed + Math.round(file.size * fraction);
+        progress.value = total ? bytes * 100 / total : (index + fraction) * 100 / batch.length;
+        percent.textContent = Math.floor(progress.value) + "%";
+        const elapsed = (performance.now() - started - pausedTime) / 1000;
+        const speed = elapsed > .4 ? Math.round(bytes / elapsed) : 0;
+        info.textContent = formatSize(bytes) + " of " + formatSize(total) + " · " + folder +
+          (speed ? " · " + formatSize(speed) + "/s · " + Math.ceil((total - bytes) / speed) + "s left" : "");
+      };
+      report(0);
+      try {
+        await state.wait();
+        if (state.canceled) break;
+        const result = await transfer(file, parent, state, report);
+        saved += file.size;
+        savedName = result.filename;
+        count++;
+      } catch (error) {
+        if (state.canceled) break;
+        failures.push(file);
+        const row = document.createElement("li");
+        row.textContent = file.name + " — " + error.message;
+        errors.appendChild(row);
+      }
+      processed += file.size;
+    }
+    const failed = failures.length > 0;
+    status.dataset.state = state.canceled ? "canceled" : failed ? "error" : "success";
+    message.textContent = state.canceled ? "Canceled · " + count + " saved" :
+      failed ? count + " of " + batch.length + " uploaded · " + failures.length + " failed" :
+      "Uploaded " + (count === 1 ? savedName : count + " files");
+    info.textContent = formatSize(saved) + " saved in " + folder;
+    if (failed) {
+      errors.hidden = retry.hidden = false;
+      retry.onclick = () => uploadFiles(failures, destination);
+    }
+    if (count) {
+      if (mode === "drive" && parent === currentFolderId) loadFiles();
+      else loadStats();
+    }
+    if (!state.canceled) playCue(status.dataset.state);
+  } finally {
+    progress.hidden = percent.hidden = cancel.hidden = pause.hidden = true;
+    cancel.onclick = pause.onclick = null;
+    dismiss.hidden = false;
+    qs("#btnUpload").disabled = uploading = false;
+  }
+}
