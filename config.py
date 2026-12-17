@@ -20,8 +20,6 @@ LOCKOUT_MINUTES: int = 15
 DORMANT_DAYS: int = 30
 
 
-# JWT signing algorithm (do not change unless you know what you are doing).
-ALGORITHM: str = "HS256"
 # How long a login session stays valid (1440 = 24 hours).
 ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
@@ -30,17 +28,23 @@ ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 MAIL_FROM_NAME: str = "Vault"
 
 
-# Random secret used to sign JWT tokens.
+# Secret used to protect shared file keys.
 SECRET_KEY: str = os.getenv("SECRET_KEY", "")
 # Server secret used to recover a user's encryption key during a forgot-password
 # reset. Defaults to SECRET_KEY when not set explicitly.
+if not SECRET_KEY.strip() or SECRET_KEY == "change_me_to_a_long_random_string":
+    raise RuntimeError("Set SECRET_KEY before starting Vault. Keep the original key on existing installations.")
 RECOVERY_KEY: str = os.getenv("RECOVERY_KEY", "") or SECRET_KEY
+if RECOVERY_KEY == "change_me_to_another_random_string":
+    raise RuntimeError("Configure RECOVERY_KEY. Preserve existing key material when upgrading.")
 # SQLAlchemy connection string to the SQLite database file.
 DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 # API key from SendGrid for sending emails.
 SENDGRID_API_KEY: str = os.getenv("SENDGRID_API_KEY", "")
 # Password for the auto-created admin account.
 ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "")
+if ADMIN_PASSWORD == "change_me" or len(ADMIN_PASSWORD.encode()) > 72:
+    raise RuntimeError("Choose a unique ADMIN_PASSWORD of at most 72 UTF-8 bytes.")
 # Email address for the auto-created admin account.
 ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "")
 # Sender email address shown in outgoing emails.
