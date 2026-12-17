@@ -3,35 +3,36 @@ import re
 import shutil
 import uuid
 import zipfile
-import mimetypes
 from collections import defaultdict
 from datetime import datetime, timedelta
+from functools import wraps
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Form
 from fastapi.responses import StreamingResponse
-from jose import jwt, JWTError
 from sqlalchemy.orm import Session
 from starlette import status
 
 import crypto
-from auth import get_current_user, get_current_dek, SECRET_KEY, ALGORITHM
-from config import UPLOAD_DIR
+from auth import get_current_user, get_current_dek
+import trash
+import uploads
+from storage import within, check_limit, home, owned_path, remove_new, transaction, usage, writes, unique
+from uploads import validate_name as _validate_item_name
+from config import UPLOAD_DIR, SECRET_KEY
 from db import get_db
 from models import Users, Files, SharedLinks
 from schemas import (
     FolderCreate, FileRename, FileMoveBody, FileCopyBody, ShareCreate,
-    BatchDeleteBody, BatchDownloadBody, BatchMoveBody, FileOut, SharedLinkOut,
+    BatchDownloadBody, BatchMoveBody, FileOut, SharedLinkOut,
 )
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-TRASH_DIR = os.path.join(UPLOAD_DIR, "_trash")
-os.makedirs(TRASH_DIR, exist_ok=True)
-
 PREVIEWABLE = {
-    "image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml",
+    "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4", "audio/webm", "audio/flac",
     "application/pdf", "text/plain",
     "video/mp4", "video/webm", "video/ogg", "video/quicktime"
 }
@@ -39,34 +40,20 @@ PREVIEWABLE = {
 router = APIRouter(prefix="/api/file")
 
 
-# ---- Helpers ---------------------------------------------------------------
-
-def _with_folder_contents(db: Session, query, owner_id: int):
-    parents = db.query(Files.parent_id, Files.is_deleted).filter(
-        Files.file_owner == owner_id,
-        Files.parent_id.is_not(None),
-    ).distinct().subquery()
-    rows = query.outerjoin(
-        parents,
-        (parents.c.parent_id == Files.id) & (parents.c.is_deleted == Files.is_deleted),
-    ).add_columns(parents.c.parent_id.is_not(None)).all()
-    files = []
-    for file, has_children in rows:
-        file.has_children = file.is_folder and has_children
-        files.append(file)
-    return files
+router.include_router(trash.router)
+router.include_router(uploads.router)
 
 
-def _get_owned_file(db: Session, file_id: int, user: Users, include_deleted: bool = False):
+def _get_owned_file(db: Session, file_id: int, user: Users):
     query = db.query(Files).filter(
         Files.id == file_id,
         Files.file_owner == user.id,
     )
-    if not include_deleted:
-        query = query.filter(Files.is_deleted == False)
+    query = query.filter(Files.is_deleted == False)
     f = query.first()
     if not f:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+    owned_path(user, f)
     return f
 
 
@@ -79,27 +66,20 @@ def _get_owned_folder(db: Session, folder_id: int, user: Users):
     ).first()
     if not folder:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found.")
+    owned_path(user, folder)
     return folder
 
 
-def _unique_path(path: str) -> str:
-    if not os.path.exists(path):
-        return path
-    base, ext = os.path.splitext(path)
-    i = 1
-    while True:
-        candidate = f"{base} ({i}){ext}"
-        if not os.path.exists(candidate):
-            return candidate
-        i += 1
+def _unique_path(path):
+    return str(unique(path))
 
 
-def _validate_item_name(name: str) -> str:
-    if not name or name in {".", ".."} or os.path.splitdrive(name)[0] or any(
-        separator in name for separator in ("/", "\\", "\0")
-    ):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a valid file or folder name.")
-    return name
+def serialized(fn):
+    @wraps(fn)
+    def invoke(*args, **kwargs):
+        with writes:
+            return fn(*args, **kwargs)
+    return invoke
 
 
 def _ancestor_ids(db: Session, item: Files) -> set[int]:
@@ -118,7 +98,7 @@ def _ancestor_ids(db: Session, item: Files) -> set[int]:
 
 def _destination(db: Session, items: list[Files], parent_id: Optional[int], user: Users) -> str:
     if parent_id is None:
-        return user.storage_path
+        return str(home(user))
     parent = _get_owned_folder(db, parent_id, user)
     destination_tree = _ancestor_ids(db, parent) | {parent.id}
     if any(item.id in destination_tree for item in items):
@@ -192,32 +172,6 @@ def _content_disposition(filename: str, attachment: bool = False) -> str:
     return f"{disposition}; filename*=UTF-8''{quote(filename)}"
 
 
-def _token_payload(request: Request, token_query: str) -> dict:
-    token = token_query
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
-    try:
-        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.")
-
-
-def _resolve_user(request: Request, token_query: str, db: Session):
-    payload = _token_payload(request, token_query)
-    username = payload.get("sub")
-    dek_b64 = payload.get("dek")
-    if not username or not dek_b64:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.")
-    user = db.query(Users).filter(Users.name == username).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
-    return user, crypto.b64d(dek_b64)
-
-
 def _iter_range(file_path: str, dek: bytes, iv_b64: str, start: int, length: int):
     produced = 0
     for chunk in crypto.iter_decrypted(file_path, dek, iv_b64, offset=start):
@@ -236,16 +190,19 @@ def _serve_file(file, dek: bytes, media_type: str, filename=None, as_attachment=
     headers = {"Accept-Ranges": "bytes"}
 
     if range_header:
-        m = re.match(r"bytes=(\d*)-(\d*)", range_header)
-        if m and (m.group(1) or m.group(2)):
-            s = int(m.group(1)) if m.group(1) else 0
-            e = int(m.group(2)) if m.group(2) else total - 1
-            if total > 0 and s >= total:
-                raise HTTPException(status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE, detail="Range not satisfiable.")
-            start = s
-            end = min(e, total - 1)
-            code = 206
-            headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        match = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", range_header.strip())
+        if not match or not any(match.groups()) or total == 0:
+            raise HTTPException(416, "Invalid range.", headers={"Content-Range": f"bytes */{total}"})
+        first, last = match.groups()
+        if first:
+            start = int(first)
+            end = min(int(last), end) if last else end
+        else:
+            start = max(0, total - int(last))
+        if start > end:
+            raise HTTPException(416, "Invalid range.", headers={"Content-Range": f"bytes */{total}"})
+        code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
 
     length = (end - start + 1) if total > 0 else 0
     headers["Content-Length"] = str(length)
@@ -260,63 +217,14 @@ def _serve_file(file, dek: bytes, media_type: str, filename=None, as_attachment=
 
 @router.get("/stats")
 def get_stats(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
-    files = db.query(Files).filter(
-        Files.file_owner == current_user.id,
-        Files.is_deleted == False,
-        Files.is_folder == False
-    ).all()
-    total_size = sum(f.file_size or 0 for f in files)
-    trash_count = db.query(Files).filter(
-        Files.file_owner == current_user.id,
-        Files.is_deleted == True
-    ).count()
-    return {
-        "total_files": len(files),
-        "total_size": total_size,
-        "storage_limit": current_user.storage_limit,
-        "trash_count": trash_count
-    }
-
-
-@router.post("/upload", status_code=status.HTTP_201_CREATED)
-async def upload_file(
-    file: UploadFile = File(...),
-    parent_id: Optional[int] = None,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user),
-    dek: bytes = Depends(get_current_dek)
-):
-    if parent_id:
-        save_dir = _get_owned_folder(db, parent_id, current_user).file_path
-    else:
-        save_dir = current_user.storage_path
-
-    original_name = _validate_item_name(file.filename or "untitled")
-    file_path = _unique_path(os.path.join(save_dir, original_name))
-    iv = crypto.new_file_iv()
-
-    with open(file_path, "wb") as out:
-        size = crypto.encrypt_stream(file.file, out, dek, iv)
-
-    file_type = file.content_type or mimetypes.guess_type(original_name)[0] or "application/octet-stream"
-
-    db_file = Files(
-        file_name=os.path.basename(file_path),
-        file_path=file_path,
-        file_size=size,
-        file_owner=current_user.id,
-        file_type=file_type,
-        is_folder=False,
-        parent_id=parent_id,
-        create_date=datetime.now(),
-        enc_iv=crypto.b64e(iv)
-    )
-    db.add(db_file)
-    db.commit()
-    return {"id": db_file.id, "filename": os.path.basename(file_path), "size": size}
+    count, size = usage(db, current_user.id)
+    return {"total_files": count, "total_size": size, "storage_limit": current_user.storage_limit,
+            "trash_days": trash.retention(db), "trash_count": db.query(Files).filter_by(
+                file_owner=current_user.id, is_deleted=True).count()}
 
 
 @router.patch("/rename/{file_id}")
+@serialized
 def rename_file(
     file_id: int,
     body: FileRename,
@@ -336,27 +244,15 @@ def create_folder(
     current_user: Users = Depends(get_current_user)
 ):
     name = _validate_item_name(body.folder_name.strip())
-    if body.parent_id:
-        parent = _get_owned_folder(db, body.parent_id, current_user)
-        folder_path = _unique_path(os.path.join(parent.file_path, name))
-    else:
-        folder_path = _unique_path(os.path.join(current_user.storage_path, name))
-
-    os.makedirs(folder_path, exist_ok=True)
-
-    db_folder = Files(
-        file_name=os.path.basename(folder_path),
-        file_path=folder_path,
-        file_size=0,
-        file_owner=current_user.id,
-        file_type="folder",
-        is_folder=True,
-        parent_id=body.parent_id,
-        create_date=datetime.now()
-    )
-    db.add(db_folder)
-    db.commit()
-    return {"folder_id": db_folder.id, "folder_name": name}
+    with transaction(db) as undo:
+        base = uploads.folder_path(db, current_user, body.parent_id)
+        path = unique(base / name)
+        path.mkdir()
+        undo.append((path.rmdir, ()))
+        folder = Files(file_name=path.name, file_path=str(path), file_size=0, file_owner=current_user.id,
+                       file_type="folder", is_folder=True, parent_id=body.parent_id)
+        db.add(folder)
+    return {"folder_id": folder.id, "folder_name": path.name}
 
 
 @router.get("/list", response_model=list[FileOut])
@@ -370,7 +266,7 @@ def get_file_list(
         Files.parent_id == parent_id,
         Files.is_deleted == False
     )
-    return _with_folder_contents(db, query, current_user.id)
+    return query.all()
 
 
 @router.get("/search", response_model=list[FileOut])
@@ -384,7 +280,7 @@ def search_files(
         Files.is_deleted == False,
         Files.file_name.ilike(f"%{q}%")
     )
-    return _with_folder_contents(db, query, current_user.id)
+    return query.all()
 
 
 @router.get("/folders", response_model=list[FileOut])
@@ -395,17 +291,17 @@ def list_folders(db: Session = Depends(get_db), current_user: Users = Depends(ge
         Files.is_folder == True,
         Files.is_deleted == False
     )
-    return _with_folder_contents(db, query, current_user.id)
+    return query.all()
 
 
 @router.get("/download/{file_id}")
 def download_file(
     file_id: int,
     request: Request,
-    token: str = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: Users = Depends(get_current_user),
+    dek: bytes = Depends(get_current_dek)
 ):
-    user, dek = _resolve_user(request, token, db)
     file = _get_owned_file(db, file_id, user)
     if file.is_folder:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot download a folder.")
@@ -420,10 +316,10 @@ def download_file(
 def preview_file(
     file_id: int,
     request: Request,
-    token: str = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: Users = Depends(get_current_user),
+    dek: bytes = Depends(get_current_dek)
 ):
-    user, dek = _resolve_user(request, token, db)
     file = _get_owned_file(db, file_id, user)
     if file.is_folder:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot preview a folder.")
@@ -436,6 +332,7 @@ def preview_file(
 
 
 @router.patch("/move")
+@serialized
 def move_file(
     body: FileMoveBody,
     db: Session = Depends(get_db),
@@ -448,6 +345,7 @@ def move_file(
 
 
 @router.patch("/batch-move")
+@serialized
 def batch_move(
     body: BatchMoveBody,
     db: Session = Depends(get_db),
@@ -462,9 +360,10 @@ def batch_move(
     return {"message": "Moved successfully."}
 
 
-def _copy_tree(db: Session, file: Files, target_dir: str, new_parent_id: Optional[int], user: Users):
+def _copy_tree(db: Session, file: Files, target_dir: str, new_parent_id: Optional[int], user: Users, children):
     """Copy a file (or folder tree) to a new parent and return the new row."""
-    new_path = _unique_path(os.path.join(target_dir, file.file_name))
+    owned_path(user, file)
+    new_path = _unique_path(os.path.join(target_dir, _validate_item_name(file.file_name)))
 
     if file.is_folder:
         os.makedirs(new_path, exist_ok=True)
@@ -475,11 +374,8 @@ def _copy_tree(db: Session, file: Files, target_dir: str, new_parent_id: Optiona
         )
         db.add(new_row)
         db.flush()
-        children = db.query(Files).filter(
-            Files.parent_id == file.id, Files.file_owner == user.id, Files.is_deleted == False
-        ).all()
-        for child in children:
-            _copy_tree(db, child, new_path, new_row.id, user)
+        for child in children[file.id]:
+            _copy_tree(db, child, new_path, new_row.id, user, children)
         return new_row
 
     shutil.copy2(file.file_path, new_path)
@@ -493,64 +389,35 @@ def _copy_tree(db: Session, file: Files, target_dir: str, new_parent_id: Optiona
     return new_row
 
 
-@router.post("/copy", status_code=status.HTTP_201_CREATED)
-def copy_file(
-    body: FileCopyBody,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user)
-):
-    file = _get_owned_file(db, body.file_id, current_user)
-    destination = _destination(db, [file], body.new_parent_id, current_user)
-    new_row = _copy_tree(db, file, destination, body.new_parent_id, current_user)
-    db.commit()
-    return {"message": "Copied successfully.", "file_id": new_row.id}
+def copy_items(db, user, ids, parent_id):
+    with transaction(db) as undo:
+        items = [_get_owned_file(db, key, user) for key in ids]
+        if not items:
+            raise HTTPException(400, "Select at least one item.")
+        destination = _destination(db, items, parent_id, user)
+        roots = [row for row in items if not (_ancestor_ids(db, row) & ids)]
+        children = trash.groups(db, user.id, False)[1] if any(row.is_folder for row in roots) else defaultdict(list)
+        check_limit(db, user, sum(row.file_size for root in roots for row in trash.subtree(root, children)))
+        results = []
+        for item in roots:
+            target = unique(Path(destination) / _validate_item_name(item.file_name))
+            undo.append((remove_new, (target,)))
+            results.append(_copy_tree(db, item, destination, parent_id, user, children))
+    return {"message": "Copied successfully.", "file_id": results[0].id}
 
 
-def _soft_delete(db: Session, file: Files, user: Users):
-    if file.is_folder:
-        children = db.query(Files).filter(
-            Files.parent_id == file.id, Files.is_deleted == False
-        ).all()
-        for child in children:
-            child.is_deleted = True
-            child.deleted_at = datetime.now()
-        file.is_deleted = True
-        file.deleted_at = datetime.now()
-    else:
-        user_trash = os.path.join(TRASH_DIR, str(user.id))
-        os.makedirs(user_trash, exist_ok=True)
-        trash_path = _unique_path(os.path.join(user_trash, file.file_name))
-        if os.path.exists(file.file_path):
-            shutil.move(file.file_path, trash_path)
-        file.file_path = trash_path
-        file.is_deleted = True
-        file.deleted_at = datetime.now()
+@router.post("/copy", status_code=201)
+def copy_file(body: FileCopyBody, db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
+    return copy_items(db, current_user, {body.file_id}, body.new_parent_id)
 
 
-@router.delete("/delete/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_file(
-    file_id: int,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user)
-):
-    file = _get_owned_file(db, file_id, current_user)
-    _soft_delete(db, file, current_user)
-    db.commit()
-
-
-@router.delete("/batch-delete", status_code=status.HTTP_204_NO_CONTENT)
-def batch_delete(
-    body: BatchDeleteBody,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user)
-):
-    for file_id in body.file_ids:
-        file = _get_owned_file(db, file_id, current_user)
-        _soft_delete(db, file, current_user)
-    db.commit()
+@router.post("/batch-copy", status_code=201)
+def batch_copy(body: BatchMoveBody, db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
+    return copy_items(db, current_user, set(body.file_ids), body.new_parent_id)
 
 
 @router.post("/share")
+@serialized
 def create_share_link(
     body: ShareCreate,
     db: Session = Depends(get_db),
@@ -562,7 +429,7 @@ def create_share_link(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot share a folder.")
 
     token = str(uuid.uuid4()).replace("-", "")
-    key = crypto.key_from_token(token)
+    key = crypto.key_from_token(SECRET_KEY + ":" + token)
     material = crypto.wrap_with_key(dek, key)
 
     link = SharedLinks(
@@ -570,7 +437,7 @@ def create_share_link(
         file_id=file.id,
         owner_id=current_user.id,
         expire_at=datetime.now() + timedelta(hours=body.expire_hours),
-        dek_wrapped=material["dek_wrapped"],
+        dek_wrapped="v2:" + material["dek_wrapped"],
         dek_nonce=material["dek_nonce"],
         dek_tag=material["dek_tag"],
     )
@@ -589,13 +456,19 @@ def download_shared_file(token: str, request: Request, db: Session = Depends(get
 
     file = db.query(Files).filter(
         Files.id == link.file_id,
+        Files.file_owner == link.owner_id,
         Files.is_deleted == False
     ).first()
     if not file:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
 
+    owner = db.get(Users, link.owner_id)
+    if not owner or owner.is_dormant or (owner.locked_until and owner.locked_until > datetime.now()):
+        raise HTTPException(404, "Link unavailable.")
+    owned_path(owner, file)
+    secret = SECRET_KEY + ":" + token if link.dek_wrapped.startswith("v2:") else token
     dek = crypto.unwrap_with_key(
-        link.dek_wrapped, link.dek_nonce, link.dek_tag, crypto.key_from_token(token)
+        link.dek_wrapped.removeprefix("v2:"), link.dek_nonce, link.dek_tag, crypto.key_from_token(secret)
     )
     return _serve_file(
         file, dek, file.file_type or "application/octet-stream",
@@ -621,92 +494,6 @@ def revoke_shared_link(token: str, db: Session = Depends(get_db), current_user: 
     db.commit()
 
 
-@router.get("/trash", response_model=list[FileOut])
-def get_trash(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
-    query = db.query(Files).filter(Files.file_owner == current_user.id, Files.is_deleted == True)
-    return _with_folder_contents(db, query, current_user.id)
-
-
-@router.patch("/trash/restore/{file_id}")
-def restore_file(
-    file_id: int,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user)
-):
-    file = db.query(Files).filter(
-        Files.id == file_id,
-        Files.file_owner == current_user.id,
-        Files.is_deleted == True
-    ).first()
-    if not file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found in trash.")
-
-    restore_dir = current_user.storage_path
-    if file.parent_id:
-        parent = db.query(Files).filter(
-            Files.id == file.parent_id, Files.is_deleted == False
-        ).first()
-        if parent:
-            restore_dir = parent.file_path
-    os.makedirs(restore_dir, exist_ok=True)
-    restore_path = _unique_path(os.path.join(restore_dir, file.file_name))
-
-    if file.is_folder:
-        file.file_path = restore_path
-    else:
-        if os.path.exists(file.file_path):
-            shutil.move(file.file_path, restore_path)
-        file.file_path = restore_path
-
-    file.is_deleted = False
-    file.deleted_at = None
-    db.commit()
-    return {"message": "Restored."}
-
-
-@router.delete("/trash/permanent/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
-def permanent_delete(
-    file_id: int,
-    db: Session = Depends(get_db),
-    current_user: Users = Depends(get_current_user)
-):
-    file = db.query(Files).filter(
-        Files.id == file_id,
-        Files.file_owner == current_user.id,
-        Files.is_deleted == True
-    ).first()
-    if not file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
-    if file.file_path and os.path.exists(file.file_path):
-        if file.is_folder:
-            shutil.rmtree(file.file_path, ignore_errors=True)
-        else:
-            os.remove(file.file_path)
-    db.delete(file)
-    db.commit()
-
-
-@router.delete("/trash/empty", status_code=status.HTTP_204_NO_CONTENT)
-def empty_trash(db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
-    files = db.query(Files).filter(
-        Files.file_owner == current_user.id,
-        Files.is_deleted == True,
-        Files.is_folder == False
-    ).all()
-    for f in files:
-        if f.file_path and os.path.exists(f.file_path):
-            os.remove(f.file_path)
-        db.delete(f)
-    folders = db.query(Files).filter(
-        Files.file_owner == current_user.id,
-        Files.is_deleted == True,
-        Files.is_folder == True
-    ).all()
-    for f in folders:
-        db.delete(f)
-    db.commit()
-
-
 @router.patch("/star/{file_id}")
 def toggle_star(file_id: int, db: Session = Depends(get_db), current_user: Users = Depends(get_current_user)):
     file = _get_owned_file(db, file_id, current_user)
@@ -722,7 +509,7 @@ def get_starred(db: Session = Depends(get_db), current_user: Users = Depends(get
         Files.is_starred == True,
         Files.is_deleted == False
     )
-    return _with_folder_contents(db, query, current_user.id)
+    return query.all()
 
 
 @router.get("/storage-breakdown", response_model=list[FileOut])
@@ -798,7 +585,11 @@ def _stream_zip(entries, dek: bytes):
 
 
 def _zip_response(db: Session, files, dek: bytes, name: str):
+    owner = db.get(Users, files[0].file_owner)
     entries = list(_zip_entries(db, files))
+    for _, path, _, _ in entries:
+        if path:
+            within(path, home(owner))
     headers = {
         "Content-Disposition": _content_disposition(name, attachment=True),
         "Cache-Control": "no-store",
@@ -814,17 +605,25 @@ def download_selected(
     dek: bytes = Depends(get_current_dek),
 ):
     files = [_get_owned_file(db, file_id, current_user) for file_id in dict.fromkeys(body.file_ids)]
-    return _zip_response(db, files, dek, "Vault selection.zip")
+    ids = {f.id for f in files}
+    roots = [f for f in files if not (_ancestor_ids(db, f) & ids)]
+    return _zip_response(db, roots, dek, "Vault selection.zip")
+
+
+@router.post("/selection.zip")
+def selection_zip(file_ids: list[int] = Form(...), db: Session = Depends(get_db),
+                  user: Users = Depends(get_current_user), dek: bytes = Depends(get_current_dek)):
+    return download_selected(BatchDownloadBody(file_ids=file_ids), db, user, dek)
 
 
 @router.get("/download-folder/{file_id}")
 def download_folder(
     file_id: int,
     request: Request,
-    token: str = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: Users = Depends(get_current_user),
+    dek: bytes = Depends(get_current_dek)
 ):
-    user, dek = _resolve_user(request, token, db)
     folder = _get_owned_file(db, file_id, user)
     if not folder.is_folder:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a folder.")
