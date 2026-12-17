@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="css/style.css?v=drive-3"/>
   <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
-<body>
+<body data-page="register">
   <div class="auth-desktop">
     <div class="win-window auth-window">
       <div class="win-titlebar">
@@ -62,39 +62,7 @@
     </div>
   </div>
 
-  <script src="js/api.js"></script>
-  <script>
-    if (auth.getToken()) window.location.href = "dashboard.html";
-
-    document.getElementById("requestForm").addEventListener("submit", async event => {
-      event.preventDefault();
-      const name = document.getElementById("regName").value.trim();
-      const email = document.getElementById("regEmail").value.trim();
-      const pw1 = document.getElementById("regPw1").value;
-      const pw2 = document.getElementById("regPw2").value;
-      const msg = document.getElementById("regMsg").value.trim();
-      const a = document.getElementById("alert");
-
-      if (!name || !email || !pw1 || !pw2) { showAlert(a, "Please fill in all required fields."); return; }
-      if (pw1 !== pw2) { showAlert(a, "Passwords do not match."); return; }
-      if (pw1.length < 6) { showAlert(a, "Password must be at least 6 characters."); return; }
-
-      const btn = document.getElementById("submitBtn");
-      await submitAccountForm(btn, a, "Submitting...", async () => {
-        const res = await apiFetch("/api/user/request", {
-          method: "POST",
-          body: JSON.stringify({name, email, passwd1: pw1, passwd2: pw2, message: msg || null})
-        });
-        if (!res) return;
-        if (res.ok) {
-          document.getElementById("formSection").style.display = "none";
-          document.getElementById("successSection").style.display = "block";
-          qs("#successSection a").focus();
-        } else {
-          showAlert(a, await responseMessage(res, "Failed to submit request."));
-        }
-      });
-    });
-  </script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/account.js?v=6"></script>
 </body>
 </html>
