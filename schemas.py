@@ -1,7 +1,16 @@
-from pydantic import BaseModel, Field, field_validator, EmailStr
-from pydantic_core.core_schema import FieldValidationInfo
-from typing import Optional
+from pydantic import BaseModel, Field, field_validator, EmailStr, AfterValidator, ConfigDict, ValidationInfo
+from typing import Annotated, Optional
 from datetime import datetime
+
+
+def validate_password(password):
+    if len(password) < 10 or len(password.encode()) > 72:
+        raise ValueError("Use at least 10 characters and at most 72 UTF-8 bytes.")
+    return password
+
+
+NewPassword = Annotated[str, AfterValidator(validate_password)]
+Username = Annotated[str, Field(max_length=64, pattern=r"^[^/\\\x00-\x1f]+$")]
 
 
 class Token(BaseModel):
@@ -10,11 +19,11 @@ class Token(BaseModel):
 
 
 class AccountRequestCreate(BaseModel):
-    name: str
+    name: Username
     email: EmailStr
-    passwd1: str
+    passwd1: NewPassword
     passwd2: str
-    message: Optional[str] = None
+    message: Optional[str] = Field(None, max_length=2000)
 
     @field_validator('name', 'passwd1', 'passwd2')
     def not_empty(cls, v):
@@ -23,7 +32,7 @@ class AccountRequestCreate(BaseModel):
         return v
 
     @field_validator('passwd2')
-    def passwd_check(cls, v, info: FieldValidationInfo):
+    def passwd_check(cls, v, info: ValidationInfo):
         if 'passwd1' in info.data and v != info.data['passwd1']:
             raise ValueError("Password does not match.")
         return v
@@ -37,12 +46,11 @@ class AccountRequestResponse(BaseModel):
     created_at: datetime
     status: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserUpdateName(BaseModel):
-    new_name: str
+    new_name: Username
     password: str
 
     @field_validator('new_name', 'password')
@@ -65,7 +73,7 @@ class UserUpdateEmail(BaseModel):
 
 class UserUpdatePassword(BaseModel):
     current_password: str
-    new_password: str
+    new_password: NewPassword
     new_password2: str
 
     @field_validator('current_password', 'new_password', 'new_password2')
@@ -75,7 +83,7 @@ class UserUpdatePassword(BaseModel):
         return v
 
     @field_validator('new_password2')
-    def passwd_check(cls, v, info: FieldValidationInfo):
+    def passwd_check(cls, v, info: ValidationInfo):
         if 'new_password' in info.data and v != info.data['new_password']:
             raise ValueError("Password does not match.")
         return v
@@ -97,8 +105,8 @@ class UserVerifyPassword(BaseModel):
 
 class PasswordResetConfirm(BaseModel):
     email: EmailStr
-    code: str
-    new_password: str
+    code: str = Field(pattern=r'^[0-9]{6}$')
+    new_password: NewPassword
     new_password2: str
 
     @field_validator('new_password', 'new_password2')
@@ -108,7 +116,7 @@ class PasswordResetConfirm(BaseModel):
         return v
 
     @field_validator('new_password2')
-    def passwd_check(cls, v, info: FieldValidationInfo):
+    def passwd_check(cls, v, info: ValidationInfo):
         if 'new_password' in info.data and v != info.data['new_password']:
             raise ValueError("Password does not match.")
         return v
@@ -124,9 +132,10 @@ class UserResponse(BaseModel):
     last_login: Optional[datetime] = None
     is_dormant: bool = False
     storage_limit: Optional[int] = None
+    upload_limit: Optional[int] = None
+    used_bytes: int = 0
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ---- File schemas ----------------------------------------------------------
@@ -164,7 +173,7 @@ class FileCopyBody(BaseModel):
 
 class ShareCreate(BaseModel):
     file_id: int
-    expire_hours: int = 24
+    expire_hours: int = Field(24, ge=1, le=8760)
 
 
 class BatchDeleteBody(BaseModel):
@@ -186,15 +195,13 @@ class FileOut(BaseModel):
     file_size: int
     file_type: Optional[str] = None
     is_folder: bool
-    has_children: bool = False
     parent_id: Optional[int] = None
     create_date: datetime
     is_starred: bool
     is_deleted: bool
     deleted_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SharedLinkOut(BaseModel):
@@ -205,5 +212,4 @@ class SharedLinkOut(BaseModel):
     expire_at: datetime
     create_date: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
