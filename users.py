@@ -1,8 +1,11 @@
 import os
 import shutil
+import uuid
+from pathlib import Path
+from threading import Lock
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Body, Request, Response, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
@@ -10,13 +13,13 @@ from starlette import status
 
 import crypto
 import mailer
-from auth import create_access_token, get_current_user
+from auth import COOKIE, credentials, digest, get_current_user, issue_session, revoke_sessions
 from config import (
     UPLOAD_DIR, MAX_FAILED_LOGIN, LOCKOUT_MINUTES,
     DORMANT_DAYS, ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL, RECOVERY_KEY
 )
 from db import get_db
-from models import Users, Files, AccountRequests
+from models import Users, Files, AccountRequests, SharedLinks, LoginSession
 from schemas import (
     Token, UserResponse, UserUpdateName, UserUpdateEmail, UserUpdatePassword,
     UserDelete, UserVerifyPassword, AccountRequestCreate, PasswordResetConfirm,
@@ -25,6 +28,7 @@ from schemas import (
 passwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 router = APIRouter(prefix="/api/user")
+login_lock = Lock()
 
 
 # ---- User database operations ---------------------------------------------
@@ -51,8 +55,7 @@ def create_user_record(db: Session, name: str, passwd_hash: str, email: str, is_
     db.add(user)
     db.flush()
 
-    date_str = datetime.now().strftime("%Y%m%d")
-    dir_name = f"{user.id}_{user.name}_{date_str}"
+    dir_name = f"{user.id}_{uuid.uuid4().hex}"
     storage_path = os.path.join(UPLOAD_DIR, dir_name)
     os.makedirs(storage_path, exist_ok=True)
     user.storage_path = storage_path
@@ -63,7 +66,7 @@ def create_user_record(db: Session, name: str, passwd_hash: str, email: str, is_
 def create_admin_if_not_exists(db: Session):
     if not ADMIN_USERNAME or not ADMIN_PASSWORD:
         return
-    if get_user(db, ADMIN_USERNAME):
+    if db.query(Users).filter_by(is_admin=True).first() or get_user(db, ADMIN_USERNAME):
         return
     create_user_record(
         db,
@@ -75,40 +78,29 @@ def create_admin_if_not_exists(db: Session):
 
 
 def verify_password(db: Session, user: Users, password: str):
-    return passwd_context.verify(password, user.passwd)
-
-
-def check_login(db: Session, username: str, password: str):
-    user = get_user(db, username)
-    if not user:
-        return None, "User not found.", None
-    if user.is_dormant:
-        return None, "dormant", user
-    if user.locked_until and datetime.now() < user.locked_until:
-        remaining = int((user.locked_until - datetime.now()).total_seconds() / 60) + 1
-        return None, f"Account locked. Try again in {remaining} minute(s).", None
-    if not passwd_context.verify(password, user.passwd):
-        user.failed_login = (user.failed_login or 0) + 1
-        if user.failed_login >= MAX_FAILED_LOGIN:
-            user.locked_until = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES)
-            user.failed_login = 0
-            db.commit()
-            return None, f"Too many failed attempts. Account locked for {LOCKOUT_MINUTES} minutes.", None
-        db.commit()
-        remaining_attempts = MAX_FAILED_LOGIN - user.failed_login
-        return None, f"Incorrect password. {remaining_attempts} attempt(s) remaining.", None
-    user.failed_login = 0
-    user.locked_until = None
-    user.last_login = datetime.now()
-    db.commit()
-    return user, None, None
+    return len(password.encode()) <= 72 and passwd_context.verify(password, user.passwd)
 
 
 def check_login_by_email(db: Session, email: str, password: str):
     user = get_user_by_email(db, email)
-    if not user:
-        return None, "No account found with this email.", None
-    return check_login(db, user.name, password)
+    now = datetime.now()
+    if not user or (user.locked_until and now < user.locked_until):
+        return None
+    if not verify_password(db, user, password):
+        user.failed_login += 1
+        if user.failed_login >= MAX_FAILED_LOGIN:
+            user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+            user.failed_login = 0
+            revoke_sessions(db, user)
+        db.commit()
+        return None
+    if user.is_dormant:
+        raise HTTPException(403, "dormant")
+    user.failed_login = 0
+    user.locked_until = None
+    user.last_login = now
+    db.commit()
+    return user
 
 
 def check_dormant_accounts(db: Session):
@@ -135,10 +127,20 @@ def update_email(db: Session, user: Users, new_email: str):
 
 
 def delete_user(db: Session, user: Users):
-    if user.storage_path and os.path.exists(user.storage_path):
-        shutil.rmtree(user.storage_path)
+    root = Path(UPLOAD_DIR).resolve()
+    home = Path(user.storage_path).resolve()
+    trash = (root / "_trash" / str(user.id)).resolve()
+    if home.parent != root or not home.name.startswith(f"{user.id}_") or trash.parent != root / "_trash":
+        raise HTTPException(409, "Storage path requires manual review.")
+    revoke_sessions(db, user)
+    mailer.invalidate(user.email)
+    db.query(SharedLinks).filter_by(owner_id=user.id).delete()
+    db.query(Files).filter_by(file_owner=user.id).delete()
     db.delete(user)
     db.commit()
+    for folder in (home, trash):
+        if folder.is_dir():
+            shutil.rmtree(folder)
 
 
 def unlock_user(db: Session, user: Users):
@@ -148,6 +150,7 @@ def unlock_user(db: Session, user: Users):
 
 
 def lock_user(db: Session, user: Users):
+    revoke_sessions(db, user)
     user.locked_until = datetime.now() + timedelta(days=36500)
     db.commit()
 
@@ -162,20 +165,6 @@ def set_storage_limit(db: Session, user: Users, limit_bytes):
     user.storage_limit = limit_bytes
     db.commit()
 
-
-def clean_old_trash(db: Session):
-    threshold = datetime.now() - timedelta(days=30)
-    old = db.query(Files).filter(
-        Files.is_deleted == True,
-        Files.deleted_at != None,
-        Files.deleted_at < threshold,
-        Files.is_folder == False
-    ).all()
-    for f in old:
-        if f.file_path and os.path.exists(f.file_path):
-            os.remove(f.file_path)
-        db.delete(f)
-    db.commit()
 
 
 # ---- Encryption key management --------------------------------------------
@@ -224,6 +213,7 @@ def rewrap_user_dek(db: Session, user: Users, old_password: str, new_password: s
     else:
         dek = crypto.generate_dek()
     _store_dek_keys(user, dek, new_password)
+    revoke_sessions(db, user)
     user.passwd = passwd_context.hash(new_password)
     db.commit()
 
@@ -231,6 +221,8 @@ def rewrap_user_dek(db: Session, user: Users, old_password: str, new_password: s
 def reset_user_dek_for_password(db: Session, user: Users, new_password: str):
     """Recover the DEK via the admin recovery key and re-wrap it under a new
     password, so a forgot-password reset does not lose the user's files."""
+    if user.dek_wrapped and not user.dek_wrapped_recovery:
+        raise HTTPException(409, "Recovery unavailable. Sign in with your existing password first.")
     if user.dek_wrapped_recovery:
         dek = crypto.unwrap_with_key(
             user.dek_wrapped_recovery,
@@ -241,31 +233,31 @@ def reset_user_dek_for_password(db: Session, user: Users, new_password: str):
     else:
         dek = crypto.generate_dek()
     _store_dek_keys(user, dek, new_password)
+    revoke_sessions(db, user)
     user.passwd = passwd_context.hash(new_password)
     db.commit()
-
-
-def build_token(user: Users, password: str):
-    dek = crypto.unwrap_dek(user, password)
-    return create_access_token(
-        data={"sub": user.name},
-        extra={"dek": crypto.b64e(dek)},
-    )
 
 
 # ---- Routes ----------------------------------------------------------------
 
 @router.post("/login", response_model=Token)
-def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user, error, dormant_user = check_login_by_email(db, form_data.username, form_data.password)
-    if dormant_user:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="dormant")
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=error)
-
-    ensure_user_dek(db, user, form_data.password)
-    access_token = build_token(user, form_data.password)
+def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    # Serialize first sign-in so two requests cannot initialize different file keys.
+    with login_lock:
+        user = check_login_by_email(db, form_data.username, form_data.password)
+        if not user:
+            raise HTTPException(401, "Incorrect email or password, or account unavailable.")
+        ensure_user_dek(db, user, form_data.password)
+        request.state.actor = user.name
+        access_token = issue_session(db, user, crypto.unwrap_dek(user, form_data.password), request, response)
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    db.query(LoginSession).filter_by(digest=digest(credentials(request))).delete()
+    db.commit()
+    response.delete_cookie(COOKIE, path="/api", httponly=True, samesite="strict")
 
 
 @router.get("/me", response_model=UserResponse)
@@ -303,7 +295,7 @@ def verify_password_for_settings(
     db: Session = Depends(get_db)
 ):
     if not verify_password(db, current_user, body.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Incorrect password.")
     return {"message": "Password verified."}
 
 
@@ -314,13 +306,11 @@ def change_name(
     db: Session = Depends(get_db)
 ):
     if not verify_password(db, current_user, body.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Incorrect password.")
     if get_user(db, body.new_name):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken.")
     update_name(db, current_user, body.new_name)
-    dek = crypto.unwrap_dek(current_user, body.password)
-    new_token = create_access_token(data={"sub": body.new_name}, extra={"dek": crypto.b64e(dek)})
-    return {"message": "Username updated.", "access_token": new_token}
+    return {"message": "Username updated."}
 
 
 @router.patch("/settings/email")
@@ -330,9 +320,11 @@ def change_email(
     db: Session = Depends(get_db)
 ):
     if not verify_password(db, current_user, body.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Incorrect password.")
     if get_user_by_email(db, body.new_email):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use.")
+    mailer.invalidate(current_user.email)
+    mailer.invalidate(body.new_email)
     update_email(db, current_user, body.new_email)
     return {"message": "Email updated."}
 
@@ -344,7 +336,8 @@ def change_password(
     db: Session = Depends(get_db)
 ):
     if not verify_password(db, current_user, body.current_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Current password is incorrect.")
+    mailer.invalidate(current_user.email)
     rewrap_user_dek(db, current_user, body.current_password, body.new_password)
     return {"message": "Password updated."}
 
@@ -358,15 +351,15 @@ def delete_account(
     if current_user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin account cannot be deleted this way.")
     if not verify_password(db, current_user, body.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Incorrect password.")
     delete_user(db, current_user)
 
 
 @router.post("/password/reset-request")
-def password_reset_request(email: str = Query(...), db: Session = Depends(get_db)):
+def password_reset_request(tasks: BackgroundTasks, email: str = Body(..., embed=True), db: Session = Depends(get_db)):
     user = get_user_by_email(db, email)
     if user:
-        mailer.send_reset_code(email)
+        tasks.add_task(mailer.send_reset_code, email)
     return {"message": "If the email exists, a verification code has been sent."}
 
 
@@ -378,5 +371,5 @@ def password_reset(body: PasswordResetConfirm, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     reset_user_dek_for_password(db, user, body.new_password)
-    return {"message": "Password reset. Files uploaded with your old password are no longer readable."}
+    return {"message": "Password reset. Sign in again."}
 
