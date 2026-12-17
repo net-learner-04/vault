@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="css/style.css?v=drive-3"/>
   <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
-<body>
+<body data-page="index">
   <div class="landing-desktop">
     <div class="win-window landing-window">
       <div class="win-titlebar">
@@ -28,9 +28,7 @@
     </div>
   </div>
 
-  <script src="js/api.js"></script>
-  <script>
-    if (auth.getToken()) window.location.href = "dashboard.html";
-  </script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/account.js?v=6"></script>
 </body>
 </html>
