@@ -4,6 +4,7 @@ import shutil
 import uuid
 import zipfile
 import mimetypes
+from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import quote
@@ -91,6 +92,99 @@ def _unique_path(path: str) -> str:
         if not os.path.exists(candidate):
             return candidate
         i += 1
+
+
+def _validate_item_name(name: str) -> str:
+    if not name or name in {".", ".."} or os.path.splitdrive(name)[0] or any(
+        separator in name for separator in ("/", "\\", "\0")
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a valid file or folder name.")
+    return name
+
+
+def _ancestor_ids(db: Session, item: Files) -> set[int]:
+    ancestors = set()
+    parent_id = item.parent_id
+    while parent_id is not None:
+        if parent_id == item.id or parent_id in ancestors:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid folder structure.")
+        parent = db.get(Files, parent_id)
+        if not parent or parent.file_owner != item.file_owner or not parent.is_folder:
+            break
+        ancestors.add(parent_id)
+        parent_id = parent.parent_id
+    return ancestors
+
+
+def _destination(db: Session, items: list[Files], parent_id: Optional[int], user: Users) -> str:
+    if parent_id is None:
+        return user.storage_path
+    parent = _get_owned_folder(db, parent_id, user)
+    destination_tree = _ancestor_ids(db, parent) | {parent.id}
+    if any(item.id in destination_tree for item in items):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A folder cannot be placed inside itself.")
+    return parent.file_path
+
+
+def _relocated_children(children, folder: Files, source: str, destination: str):
+    pending = [(folder.id, "")]
+    visited = {folder.id}
+    while pending:
+        parent_id, prefix = pending.pop()
+        for child in children[parent_id]:
+            if child.id in visited:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid folder structure.")
+            visited.add(child.id)
+            relative_path = os.path.join(prefix, child.file_name)
+            expected_source = os.path.join(source, relative_path)
+            # Individually trashed files live outside their original folder.
+            if child.is_deleted and not _same_path(child.file_path, expected_source):
+                continue
+            if not os.path.lexists(expected_source):
+                continue
+            yield child, os.path.join(destination, relative_path)
+            if child.is_folder:
+                pending.append((child.id, relative_path))
+
+
+def _same_path(first: str, second: str) -> bool:
+    return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+
+
+def _relocate_files(
+    db: Session, items: list[Files], directory: str, parent_id: Optional[int], new_name: Optional[str] = None
+):
+    children = defaultdict(list)
+    if any(item.is_folder for item in items):
+        for child in db.query(Files).filter(
+            Files.file_owner == items[0].file_owner, Files.parent_id.is_not(None)
+        ):
+            children[child.parent_id].append(child)
+    moved = []
+    try:
+        for item in items:
+            source = os.path.abspath(item.file_path)
+            requested = os.path.abspath(os.path.join(directory, new_name or item.file_name))
+            destination = requested if _same_path(source, requested) else _unique_path(requested)
+            descendants = list(_relocated_children(children, item, source, destination)) if item.is_folder else []
+            if not os.path.lexists(source):
+                raise FileNotFoundError(source)
+            if source != destination:
+                os.rename(source, destination)
+                moved.append((source, destination))
+            item.file_path = destination
+            item.file_name = os.path.basename(destination)
+            item.parent_id = parent_id
+            for child, new_path in descendants:
+                child.file_path = new_path
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        for source, destination in reversed(moved):
+            os.rename(destination, source)
+        if isinstance(error, OSError):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not move or rename the item.") from error
+        raise
 
 
 def _content_disposition(filename: str, attachment: bool = False) -> str:
@@ -197,7 +291,7 @@ async def upload_file(
     else:
         save_dir = current_user.storage_path
 
-    original_name = file.filename or "untitled"
+    original_name = _validate_item_name(file.filename or "untitled")
     file_path = _unique_path(os.path.join(save_dir, original_name))
     iv = crypto.new_file_iv()
 
@@ -230,12 +324,8 @@ def rename_file(
     current_user: Users = Depends(get_current_user)
 ):
     file = _get_owned_file(db, file_id, current_user)
-    parent_dir = os.path.dirname(file.file_path)
-    new_path = _unique_path(os.path.join(parent_dir, body.new_name.strip()))
-    os.rename(file.file_path, new_path)
-    file.file_name = os.path.basename(new_path)
-    file.file_path = new_path
-    db.commit()
+    name = _validate_item_name(body.new_name.strip())
+    _relocate_files(db, [file], os.path.dirname(file.file_path), file.parent_id, new_name=name)
     return {"message": "Renamed successfully."}
 
 
@@ -245,7 +335,7 @@ def create_folder(
     db: Session = Depends(get_db),
     current_user: Users = Depends(get_current_user)
 ):
-    name = body.folder_name.strip()
+    name = _validate_item_name(body.folder_name.strip())
     if body.parent_id:
         parent = _get_owned_folder(db, body.parent_id, current_user)
         folder_path = _unique_path(os.path.join(parent.file_path, name))
@@ -352,17 +442,8 @@ def move_file(
     current_user: Users = Depends(get_current_user)
 ):
     file = _get_owned_file(db, body.file_id, current_user)
-    if body.new_parent_id:
-        new_dir = _get_owned_folder(db, body.new_parent_id, current_user).file_path
-    else:
-        new_dir = current_user.storage_path
-
-    new_path = _unique_path(os.path.join(new_dir, file.file_name))
-    shutil.move(file.file_path, new_path)
-    file.file_path = new_path
-    file.file_name = os.path.basename(new_path)
-    file.parent_id = body.new_parent_id
-    db.commit()
+    destination = _destination(db, [file], body.new_parent_id, current_user)
+    _relocate_files(db, [file], destination, body.new_parent_id)
     return {"message": "Moved successfully."}
 
 
@@ -372,27 +453,17 @@ def batch_move(
     db: Session = Depends(get_db),
     current_user: Users = Depends(get_current_user)
 ):
-    for file_id in body.file_ids:
-        file = _get_owned_file(db, file_id, current_user)
-        if body.new_parent_id:
-            new_dir = _get_owned_folder(db, body.new_parent_id, current_user).file_path
-        else:
-            new_dir = current_user.storage_path
-        new_path = _unique_path(os.path.join(new_dir, file.file_name))
-        shutil.move(file.file_path, new_path)
-        file.file_path = new_path
-        file.file_name = os.path.basename(new_path)
-        file.parent_id = body.new_parent_id
-    db.commit()
+    items = [_get_owned_file(db, file_id, current_user) for file_id in dict.fromkeys(body.file_ids)]
+    if items:
+        destination = _destination(db, items, body.new_parent_id, current_user)
+        selected_ids = {item.id for item in items}
+        roots = [item for item in items if not (_ancestor_ids(db, item) & selected_ids)]
+        _relocate_files(db, roots, destination, body.new_parent_id)
     return {"message": "Moved successfully."}
 
 
-def _copy_tree(db: Session, file: Files, new_parent_id, user: Users):
+def _copy_tree(db: Session, file: Files, target_dir: str, new_parent_id: Optional[int], user: Users):
     """Copy a file (or folder tree) to a new parent and return the new row."""
-    if new_parent_id:
-        target_dir = _get_owned_folder(db, new_parent_id, user).file_path
-    else:
-        target_dir = user.storage_path
     new_path = _unique_path(os.path.join(target_dir, file.file_name))
 
     if file.is_folder:
@@ -405,10 +476,10 @@ def _copy_tree(db: Session, file: Files, new_parent_id, user: Users):
         db.add(new_row)
         db.flush()
         children = db.query(Files).filter(
-            Files.parent_id == file.id, Files.is_deleted == False
+            Files.parent_id == file.id, Files.file_owner == user.id, Files.is_deleted == False
         ).all()
         for child in children:
-            _copy_tree(db, child, new_row.id, user)
+            _copy_tree(db, child, new_path, new_row.id, user)
         return new_row
 
     shutil.copy2(file.file_path, new_path)
@@ -429,7 +500,8 @@ def copy_file(
     current_user: Users = Depends(get_current_user)
 ):
     file = _get_owned_file(db, body.file_id, current_user)
-    new_row = _copy_tree(db, file, body.new_parent_id, current_user)
+    destination = _destination(db, [file], body.new_parent_id, current_user)
+    new_row = _copy_tree(db, file, destination, body.new_parent_id, current_user)
     db.commit()
     return {"message": "Copied successfully.", "file_id": new_row.id}
 

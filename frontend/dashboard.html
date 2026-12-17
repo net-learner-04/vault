@@ -815,23 +815,38 @@
     sel.innerHTML = `<option value="">My Drive (root)</option>` + opts.join("");
   }
   async function submitMove() {
+    const button = qs("#moveSubmitBtn");
+    const alert = qs("#moveAlert");
+    if (button.disabled) return;
     const target = qs("#moveTarget").value;
-    const newParentId = target === "" ? null : parseInt(target, 10);
-    if (moveAction === "batch-move") {
-      const res = await apiFetch("/api/file/batch-move", {
-        method: "PATCH",
-        body: JSON.stringify({file_ids: Array.from(selected), new_parent_id: newParentId})
+    const action = moveAction;
+    const batch = action === "batch-move";
+    const body = {
+      ...(batch ? {file_ids: Array.from(selected)} : {file_id: moveFileId}),
+      new_parent_id: target === "" ? null : Number(target)
+    };
+    const fallback = action === "copy" ? "Could not copy the item." : "Could not move the selection.";
+    button.disabled = true;
+    hideAlert(alert);
+    try {
+      const res = await apiFetch(`/api/file/${action}`, {
+        method: action === "copy" ? "POST" : "PATCH",
+        body: JSON.stringify(body)
       });
-      if (res && res.ok) { closeModal("moveModal"); toast("Moved.", "success"); exitSelectMode(); loadFiles(); }
-      else { const d = await res.json(); showAlert(qs("#moveAlert"), d.detail || "Failed."); }
-      return;
+      if (!res) return;
+      if (!res.ok) {
+        showAlert(alert, await responseMessage(res, fallback));
+        return;
+      }
+      closeModal("moveModal");
+      toast(action === "copy" ? "Copied." : "Moved.", "success");
+      if (batch) exitSelectMode();
+      loadFiles();
+    } catch {
+      showAlert(alert, fallback);
+    } finally {
+      button.disabled = false;
     }
-    const res = await apiFetch(`/api/file/${moveAction}`, {
-      method: moveAction === "move" ? "PATCH" : "POST",
-      body: JSON.stringify({file_id: moveFileId, new_parent_id: newParentId})
-    });
-    if (res && res.ok) { closeModal("moveModal"); toast(moveAction === "move" ? "Moved." : "Copied.", "success"); loadFiles(); }
-    else { const d = await res.json(); showAlert(qs("#moveAlert"), d.detail || "Failed."); }
   }
 
   // ---- Share --------------------------------------------------------------
