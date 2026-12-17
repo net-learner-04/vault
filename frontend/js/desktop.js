@@ -6,8 +6,13 @@ const pageObserver = new IntersectionObserver(entries => {
 
 function showMore() {
   if (!canBrowseFiles()) return;
+  const more = qs("#showMore");
+  if (!more) return;
+  pageObserver.disconnect();
+  more.remove();
+  const start = visibleCount;
   visibleCount += 120;
-  renderFiles();
+  appendPage(start);
 }
 
 function activeIds() {
