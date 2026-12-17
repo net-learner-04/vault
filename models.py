@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, BigInteger
+from sqlalchemy import Index, Column, Integer, String, DateTime, ForeignKey, Boolean, BigInteger
 from db import Base
 from datetime import datetime
 
@@ -17,6 +17,7 @@ class Users(Base):
     last_login = Column(DateTime, nullable=True)
     is_dormant = Column(Boolean, default=False, nullable=False)
     storage_limit = Column(BigInteger, nullable=True)
+    upload_limit = Column(BigInteger, nullable=True)
     # Encryption material for this user's files. The DEK is stored wrapped
     # with a key derived from the user password, so it cannot be used without
     # the password (admins included).
@@ -76,3 +77,32 @@ class AccountRequests(Base):
     message = Column(String, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.now)
     status = Column(String, default="pending", nullable=False)
+
+
+Index("ix_files_owner_parent", Files.file_owner, Files.is_deleted, Files.parent_id)
+Index("ix_trash_age", Files.is_deleted, Files.deleted_at)
+Index("ix_share_owner", SharedLinks.owner_id, SharedLinks.file_id)
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    digest = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    expires = Column(DateTime, nullable=False)
+    wrapped = Column(String, nullable=False)
+    nonce = Column(String, nullable=False)
+    tag = Column(String, nullable=False)
+
+
+class Activity(Base):
+    __tablename__ = "activity"
+    id = Column(Integer, primary_key=True)
+    actor = Column(String, nullable=False)
+    action = Column(String, nullable=False)
+    created = Column(DateTime, default=datetime.now, nullable=False)
+
+
+class Preferences(Base):
+    __tablename__ = "preferences"
+    id = Column(Integer, primary_key=True)
+    trash_days = Column(Integer, default=30, nullable=False)
