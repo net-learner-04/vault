@@ -1,12 +1,14 @@
 import os
 import base64
+import hmac
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
 
 # Per-user Data Encryption Key size: first 32 bytes = AES-256 key,
-# last 32 bytes = HMAC key (reserved for future integrity checks).
+# last 32 bytes = key material for authenticated file records.
 DEK_SIZE = 64
 PBKDF2_ITERATIONS = 200_000
 READ_CHUNK = 1024 * 1024
@@ -43,12 +45,7 @@ def derive_kek(password: str, salt_b64: str) -> bytes:
 
 
 def wrap_dek(dek: bytes, password: str) -> dict:
-    """Encrypt a DEK with a key derived from the user password.
-
-    The wrapped DEK stored in the database is useless without the password,
-    which is why even an administrator reading the DB cannot decrypt a
-    user's files.
-    """
+    """Wrap a DEK under a password-derived key for normal sign-in."""
     salt = os.urandom(16)
     kek = derive_kek(password, b64e(salt))
     iv = os.urandom(16)
@@ -106,22 +103,37 @@ def recovery_key_from_secret(secret: str) -> bytes:
 
 
 def encrypt_stream(in_file, out_file, dek: bytes, iv: bytes) -> int:
-    """Stream-encrypt in_file into out_file using AES-256-CTR.
-
-    Returns the number of plaintext bytes written. CTR has no padding, so the
-    ciphertext on disk is exactly the same size as the plaintext.
-    """
-    cipher = Cipher(algorithms.AES(dek[:32]), modes.CTR(iv))
-    encryptor = cipher.encryptor()
+    """Authenticate independently seekable records. Bind the last record flag."""
+    cipher = AESGCM(hmac.digest(dek[32:], b"vault-file-v2" + iv, "sha256"))
     size = 0
+    chunk = in_file.read(READ_CHUNK)
     while True:
-        chunk = in_file.read(READ_CHUNK)
-        if not chunk:
-            break
-        out_file.write(encryptor.update(chunk))
+        following = in_file.read(READ_CHUNK)
+        nonce = (size // READ_CHUNK).to_bytes(12, "big")
+        out_file.write(cipher.encrypt(nonce, chunk, bytes([not following])))
         size += len(chunk)
-    out_file.write(encryptor.finalize())
-    return size
+        if not following:
+            return size
+        if len(chunk) != READ_CHUNK:
+            raise ValueError("Incomplete input record")
+        chunk = following
+
+
+def _authenticated_records(path, dek, iv, offset):
+    cipher = AESGCM(hmac.digest(dek[32:], b"vault-file-v2" + iv, "sha256"))
+    index, skip = divmod(offset, READ_CHUNK)
+    with open(path, "rb") as stream:
+        stream.seek(index * (READ_CHUNK + 16))
+        end = os.fstat(stream.fileno()).st_size
+        while True:
+            data = stream.read(READ_CHUNK + 16)
+            last = stream.tell() == end
+            plain = cipher.decrypt(index.to_bytes(12, "big"), data, bytes([last]))
+            yield plain[skip:]
+            if last:
+                return
+            index += 1
+            skip = 0
 
 
 def iter_decrypted(file_path: str, dek: bytes, iv_b64: str, offset: int = 0):
@@ -130,6 +142,9 @@ def iter_decrypted(file_path: str, dek: bytes, iv_b64: str, offset: int = 0):
     AES-CTR supports random access, which lets us serve HTTP range requests
     (used by the video preview) without decrypting the whole file.
     """
+    if iv_b64.startswith("v2:"):
+        yield from _authenticated_records(file_path, dek, b64d(iv_b64[3:]), offset)
+        return
     iv = b64d(iv_b64)
     block = offset // 16
     skip = offset % 16
