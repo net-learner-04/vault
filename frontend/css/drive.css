@@ -1,0 +1,56 @@
+/* Drive-specific controls */
+body[data-wallpaper="blue"] { background: #172659; }
+body[data-wallpaper="silver"] { background: #a6adb7; }
+.sidebar .menu-item[data-mode="trash"] { position: relative; }
+.sidebar.has-trash [data-mode="trash"]::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  left: 30px;
+  bottom: 7px;
+  background: #faeb74;
+  border: 1px solid black;
+  box-shadow: inset 1px 1px white;
+}
+.file-tools { flex-wrap: wrap; }
+.file-thumb .photo { object-fit: contain; image-rendering: auto; }
+.file-item.drop-here { background: #d8e7ff; outline: 2px dotted navy; color: black; }
+.rubber-band { position: fixed; pointer-events: none; border: 1px dotted navy; background: #003c9f26; z-index: 5; }
+#showMore { grid-column: 1 / -1; justify-self: center; }
+#columnSort {
+  display: grid;
+  grid-template-columns: 1fr 98px 154px;
+  background: var(--face);
+}
+#columnSort button {
+  padding: 6px;
+  background: transparent;
+  color: black;
+  border: 0;
+  box-shadow: inset 1px 1px white, inset -1px -1px grey;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+#columnSort button:active { box-shadow: inset 1px 1px grey; }
+#properties { display: grid; grid-template-columns: auto 1fr; gap: 12px; font-size: 14px; }
+#properties dt { font-weight: bold; }
+#properties dd { overflow-wrap: anywhere; }
+#previewBody img, #previewBody video { max-width: 100%; max-height: 57vh; }
+#previewBody img[style] { max-height: none; }
+#previewBody iframe { width: 100%; height: 60vh; border: 0; }
+#previewBody pre { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+#previewBody audio { max-width: 100%; }
+.image-tools, .health, .log-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.image-tools { position: sticky; left: 0; top: 0; background: var(--face); padding: 4px; justify-content: center; }
+.health, .log-line { font-size: 13px; padding: 8px; border-bottom: 1px solid silver; overflow-wrap: anywhere; }
+.health { background: #edf3ff; margin-bottom: 10px; }
+.health .win-input { width: 80px; }
+.win-tabs { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  #columnSort { grid-template-columns: 1fr 115px; }
+  #columnSort button:last-child { display: none; }
+  .file-tools { gap: 4px; }
+  .file-tools .win-btn { padding-inline: 7px; }
+}
