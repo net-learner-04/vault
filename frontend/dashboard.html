@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Vault Drive</title>
   <link rel="icon" href="icon/icon.png"/>
-  <link rel="stylesheet" href="css/style.css?v=drive-5"/>
+  <link rel="stylesheet" href="css/style.css?v=6"/>
+  <link rel="stylesheet" href="css/drive.css?v=6"/>
   <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
 <body>
@@ -36,6 +37,7 @@
         <div class="tool-group file-tools">
           <button class="win-btn win-btn-primary" id="btnUpload"><span class="upload-symbol" aria-hidden="true"></span>Upload</button>
           <button class="win-btn" id="btnNewFolder"><img src="icon/newdirectory.png" width="16" height="16" alt=""/>New Folder</button>
+          <button class="win-btn" id="btnPaste" hidden>Paste</button>
           <button class="win-btn" id="btnSelect" aria-pressed="false">Select</button>
           <button class="win-btn" id="btnEmptyTrash" hidden>Empty Trash</button>
         </div>
@@ -68,6 +70,7 @@
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
                 <option value="size">Largest first</option>
+                <option value="small">Smallest first</option>
               </select>
               <button class="win-btn win-btn-icon" id="btnView" title="List View" aria-label="List View">
                 <span class="toolbar-icon toolbar-icon--list" aria-hidden="true"></span>
@@ -78,8 +81,13 @@
             <span id="selCount" role="status">0 selected</span>
             <button class="win-btn win-btn-sm" id="btnSelectAll">Select all</button>
             <button class="win-btn win-btn-sm" id="btnBatchDownload">Download</button>
-            <button class="win-btn win-btn-sm" id="btnBatchMove" onclick="openBatchMove()">Move</button>
-            <button class="win-btn win-btn-sm" id="btnBatchDelete" onclick="batchDeleteSelected()">Delete</button>
+            <button class="win-btn win-btn-sm" id="btnBatchMove" data-action="openBatchMove">Move</button>
+            <button class="win-btn win-btn-sm" id="btnBatchDelete" data-action="batchDeleteSelected">Delete</button>
+          </div>
+          <div id="columnSort" hidden>
+            <button data-orders="name,reverse">Name</button>
+            <button data-orders="size,small">Size</button>
+            <button data-orders="newest,oldest">Created</button>
           </div>
           <div id="fileList" class="file-grid"></div>
         </main>
@@ -89,6 +97,8 @@
         <div class="upload-heading">
           <strong id="uploadMessage" role="status"></strong>
           <span id="uploadPercent"></span>
+          <button class="win-btn win-btn-sm" id="uploadPause" hidden>Pause</button>
+          <button class="win-btn win-btn-sm" id="uploadCancel" hidden>Cancel</button>
           <button class="win-btn win-btn-sm" id="uploadRetry" hidden>Retry failed</button>
           <button class="win-btn win-btn-sm" id="uploadDismiss" hidden>Dismiss</button>
         </div>
@@ -105,9 +115,33 @@
 
   <input type="file" id="fileInput" multiple hidden/>
   <div id="dropZone" style="display:none;"><div class="win-window"><img src="icon/directory.png" width="32" height="32" alt=""/><strong>Drop files to upload</strong><span id="dropTarget"></span></div></div>
-  <div id="sidebarBackdrop" class="sidebar-backdrop" style="display:none;" onclick="toggleSidebar(false)"></div>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" style="display:none;" data-action="toggleSidebar" data-value="false"></div>
 
-  <!-- MODALS -->
+  <input type="file" id="folderInput" multiple webkitdirectory hidden/>
+  <div class="modal-overlay" id="uploadModal">
+    <div class="win-window modal">
+      <div class="modal-header"><span class="title-text">Upload</span><vault-window-controls close-only></vault-window-controls></div>
+      <div class="modal-body form-stack">
+        <label for="conflictMode">When a name is already in use</label>
+        <select id="conflictMode" class="win-select">
+          <option value="rename">Keep both and rename the new file</option>
+          <option value="replace">Ask before replacing files</option>
+        </select>
+        <span class="form-hint">Keep this tab open. Large transfers can pause between parts for up to an hour.</span>
+      </div>
+      <div class="modal-footer">
+        <button class="win-btn" data-action="chooseUpload" data-value="true">Choose folder</button>
+        <button class="win-btn win-btn-primary" data-action="chooseUpload" data-value="false">Choose files</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="propertiesModal">
+    <div class="win-window modal">
+      <div class="modal-header"><span class="title-text">Properties</span><vault-window-controls close-only></vault-window-controls></div>
+      <dl id="properties" class="modal-body"></dl>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="propertiesModal">OK</button></div>
+    </div>
+  </div>
   <div class="modal-overlay" id="newFolderModal">
     <div class="win-window modal">
       <div class="modal-header"><span class="title-text">New Folder</span><vault-window-controls close-only></vault-window-controls></div>
@@ -115,7 +149,7 @@
         <div class="form-row"><label>Folder name</label><input class="win-input" id="newFolderName" placeholder="New folder"/></div>
         <div id="newFolderAlert" class="alert"></div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('newFolderModal')">Cancel</button><button class="win-btn win-btn-primary" onclick="submitNewFolder()">Create</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="newFolderModal">Cancel</button><button class="win-btn win-btn-primary" data-action="submitNewFolder">Create</button></div>
     </div>
   </div>
 
@@ -126,7 +160,7 @@
         <div class="form-row"><label>New name</label><input class="win-input" id="renameName"/></div>
         <div id="renameAlert" class="alert"></div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('renameModal')">Cancel</button><button class="win-btn win-btn-primary" onclick="submitRename()">Rename</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="renameModal">Cancel</button><button class="win-btn win-btn-primary" data-action="submitRename">Rename</button></div>
     </div>
   </div>
 
@@ -137,7 +171,7 @@
         <div class="form-row"><label>Destination folder</label><select class="win-select" id="moveTarget"></select></div>
         <div id="moveAlert" class="alert"></div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('moveModal')">Cancel</button><button class="win-btn win-btn-primary" id="moveSubmitBtn" onclick="submitMove()">Move Here</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="moveModal">Cancel</button><button class="win-btn win-btn-primary" id="moveSubmitBtn" data-action="submitMove">Move Here</button></div>
     </div>
   </div>
 
@@ -147,18 +181,18 @@
       <div class="modal-body">
         <div class="form-row" style="margin-bottom:8px;">
           <label>Expires after (hours)</label>
-          <input class="win-input" type="number" id="shareExpire" value="24" min="1"/>
+          <input class="win-input" type="number" id="shareExpire" value="24" min="1" max="8760"/>
         </div>
         <div id="shareAlert" class="alert"></div>
         <div id="shareResult" style="display:none;">
           <div class="form-row" style="margin-bottom:8px;">
             <label>Shareable link</label>
-            <input class="win-input" id="shareUrl" readonly onfocus="this.select()"/>
+            <input class="win-input" id="shareUrl" readonly/>
           </div>
-          <button class="win-btn win-btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('shareUrl').value)">Copy</button>
+          <button class="win-btn win-btn-sm" data-action="copyCurrent">Copy</button>
         </div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('shareModal')">Close</button><button class="win-btn win-btn-primary" id="shareCreateBtn" onclick="submitShare()">Create Link</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="shareModal">Close</button><button class="win-btn win-btn-primary" id="shareCreateBtn" data-action="submitShare">Create Link</button></div>
     </div>
   </div>
 
@@ -168,7 +202,7 @@
       <div class="modal-body" id="previewBody" style="max-height:72vh;overflow:auto;text-align:center;"></div>
       <div class="modal-footer">
         <a id="previewDownload" class="win-btn" href="#" download>Download</a>
-        <button class="win-btn" onclick="closeModal('previewModal')">Close</button>
+        <button class="win-btn" data-action="closeModal" data-text="previewModal">Close</button>
       </div>
     </div>
   </div>
@@ -177,7 +211,7 @@
     <div class="win-window modal">
       <div class="modal-header"><span class="title-text">Confirm</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body"><p id="confirmText" style="font-size:12px;">Are you sure?</p></div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('confirmModal')">Cancel</button><button class="win-btn win-btn-danger" id="confirmOkBtn" onclick="confirmAction()">OK</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="confirmModal">Cancel</button><button class="win-btn win-btn-danger" id="confirmOkBtn" data-action="confirmAction">OK</button></div>
     </div>
   </div>
 
@@ -186,11 +220,27 @@
     <div class="win-window modal modal-lg">
       <div class="modal-header"><span class="title-text">Account Settings</span><vault-window-controls close-only></vault-window-controls></div>
       <div class="modal-body" style="max-height:70vh;overflow:auto;">
+        <fieldset class="win-fieldset"><legend>Desktop</legend>
+          <div class="form-stack">
+            <label>Wallpaper
+              <select class="win-select" id="wallpaper">
+                <option value="clouds">Clouds</option>
+                <option value="blue">Midnight</option>
+                <option value="silver">Silver</option>
+                <option value="custom" disabled>My picture</option>
+              </select>
+            </label>
+            <label>Local wallpaper (PNG, JPEG or WebP, up to 1 MB)
+              <input class="win-input" id="wallpaperFile" type="file" accept="image/png,image/jpeg,image/webp"/>
+            </label>
+            <label><input type="checkbox" id="sound"/> Play completion and error sounds</label>
+          </div>
+        </fieldset>
         <fieldset class="win-fieldset"><legend>Change username</legend>
           <div class="form-stack">
             <input class="win-input" id="setName" placeholder="New username"/>
             <input class="win-input" type="password" id="setNamePw" placeholder="Current password"/>
-            <button class="win-btn" onclick="submitName()">Update username</button>
+            <button class="win-btn" data-action="submitName">Update username</button>
           </div>
         </fieldset>
 
@@ -198,27 +248,27 @@
           <div class="form-stack">
             <input class="win-input" id="setEmail" placeholder="New email"/>
             <input class="win-input" type="password" id="setEmailPw" placeholder="Current password"/>
-            <button class="win-btn" onclick="submitEmail()">Update email</button>
+            <button class="win-btn" data-action="submitEmail">Update email</button>
           </div>
         </fieldset>
 
         <fieldset class="win-fieldset"><legend>Change password</legend>
           <div class="form-stack">
             <input class="win-input" type="password" id="setCurPw" placeholder="Current password"/>
-            <input class="win-input" type="password" id="setNewPw" placeholder="New password"/>
+            <input class="win-input" type="password" id="setNewPw" placeholder="New password (10+ characters)"/>
             <input class="win-input" type="password" id="setNewPw2" placeholder="Confirm new password"/>
-            <button class="win-btn" onclick="submitPassword()">Update password</button>
+            <button class="win-btn" data-action="submitPassword">Update password</button>
           </div>
         </fieldset>
 
         <fieldset class="win-fieldset"><legend>Danger zone</legend>
           <input class="win-input" type="password" id="delPw" placeholder="Confirm password to delete account"/>
-          <button class="win-btn win-btn-danger" style="margin-top:8px;" onclick="deleteAccount()">Delete my account</button>
+          <button class="win-btn win-btn-danger" style="margin-top:8px;" data-action="deleteAccount">Delete my account</button>
         </fieldset>
 
         <div id="settingsAlert" class="alert"></div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('settingsModal')">Close</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="settingsModal">Close</button></div>
     </div>
   </div>
 
@@ -228,1098 +278,21 @@
       <div class="modal-body">
         <p id="storageTargetName" style="font-size:12px;margin-bottom:6px;"></p>
         <div class="form-row"><label>Limit in GB (empty = unlimited)</label><input class="win-input" type="number" id="storageLimitInput" min="0" step="0.1"/></div>
+        <div class="form-row"><label for="uploadLimitInput">Per file in GB (empty = unlimited)</label><input class="win-input" type="number" id="uploadLimitInput" min="0" step="0.1"/></div>
         <div id="storageAlert" class="alert"></div>
       </div>
-      <div class="modal-footer"><button class="win-btn" onclick="closeModal('storageModal')">Cancel</button><button class="win-btn win-btn-primary" onclick="submitStorageLimit()">Apply</button></div>
+      <div class="modal-footer"><button class="win-btn" data-action="closeModal" data-text="storageModal">Cancel</button><button class="win-btn win-btn-primary" data-action="submitStorageLimit">Apply</button></div>
     </div>
   </div>
 
-  <script src="js/api.js?v=drive-3"></script>
-  <script>
-  // ---- State ---------------------------------------------------------------
-  let user = null;
-  let mode = "drive";
-  let view = localStorage.getItem("vault_view") || "grid";
-  let currentFolderId = null;
-  let breadcrumb = [];
-  let files = [];
-  let selected = new Set();
-  let selectMode = false;
-  let confirmCallback = null;
-  let moveAction = "move";
-  let moveFileId = null;
-  let shareFileId = null;
-  let adminTab = "users";
-  let adminUsers = [];
-  let storageTargetId = null;
-  let fileRequest = 0;
-  let searchTimer = null;
-  let uploading = false;
-  let downloading = false;
-  let sortOrder = localStorage.getItem("vault_sort") || "name";
-  let previewRequest = 0;
-  const modalOrigins = new WeakMap();
-
-  // ---- Modal helpers ------------------------------------------------------
-  function activeModal() { return qs("#confirmModal.open") || qs(".modal-overlay.open"); }
-
-  function updateModalInteraction() {
-    const active = activeModal();
-    qs(".desktop").inert = Boolean(active);
-    qsa(".modal-overlay").forEach(overlay => { overlay.inert = overlay !== active; });
-  }
-
-  function openModal(id) {
-    const overlay = qs("#" + id);
-    const dialog = qs(".modal", overlay);
-    if (!overlay.classList.contains("open")) modalOrigins.set(overlay, document.activeElement);
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-label", qs(".title-text", dialog).textContent);
-    dialog.setAttribute("aria-modal", "true");
-    overlay.classList.add("open");
-    updateModalInteraction();
-    qs("vault-window-controls button", dialog)?.focus();
-  }
-  function closeModal(id) {
-    const overlay = qs("#" + id);
-    if (id === "previewModal") stopPreview();
-    if (id === "confirmModal") confirmCallback = null;
-    overlay.classList.remove("open");
-    updateModalInteraction();
-    modalOrigins.get(overlay)?.focus();
-    modalOrigins.delete(overlay);
-  }
-  function closeAllModals() {
-    stopPreview();
-    confirmCallback = null;
-    qsa(".modal-overlay.open").forEach(overlay => {
-      overlay.classList.remove("open");
-      modalOrigins.delete(overlay);
-    });
-    updateModalInteraction();
-  }
-  function stopPreview() {
-    previewRequest++;
-    const body = qs("#previewBody");
-    if (!body) return;
-    const video = body.querySelector("video");
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    body.innerHTML = "";
-  }
-  function toggleSidebar(force) {
-    const sb = qs("#sidebar");
-    const show = force !== undefined ? force : !sb.classList.contains("open");
-    sb.classList.toggle("open", show);
-    qs("#btnMenu").setAttribute("aria-expanded", String(show));
-    qs("#sidebarBackdrop").style.display = show ? "block" : "none";
-  }
-
-  // ---- Boot ---------------------------------------------------------------
-  async function init() {
-    if (!auth.require()) return;
-    try {
-      await loadMe();
-    } catch {
-      qs("#statusItems").textContent = "Connection failed";
-      qs("#fileList").innerHTML = '<div class="empty"><h3>Could not connect to Vault</h3><button class="win-btn" onclick="location.reload()">Try again</button></div>';
-      return;
-    }
-    if (!user) return;
-    bindEvents();
-    qs("#sortFiles").value = sortOrder;
-    if (!qs("#sortFiles").value) qs("#sortFiles").value = sortOrder = "name";
-    updateViewButton();
-    if (!history.state?.vault) {
-      const entry = {key: String(Date.now()), index: 0, mode: "drive", path: []};
-      history.replaceState({vault: entry}, "");
-      rememberHistoryEnd(entry);
-    }
-    showLocation(history.state.vault);
-  }
-
-  async function loadMe() {
-    const res = await apiFetch("/api/user/me");
-    if (!res) return;
-    if (!res.ok) throw new Error();
-    user = await res.json();
-    qs("#winTitle").textContent = "Vault Drive";
-    qs("#statusUser").textContent = user.name + (user.is_admin ? " (Admin)" : "");
-    if (user.is_admin) qs("#navAdmin").style.display = "flex";
-  }
-
-  // ---- Loading + rendering ------------------------------------------------
-  function canBrowseFiles() { return mode === "drive" || mode === "starred"; }
-
-  async function loadFiles() {
-    const request = ++fileRequest;
-    const search = canBrowseFiles() ? qs("#searchInput").value.trim() : "";
-    const paths = {
-      drive: `/api/file/list${currentFolderId ? `?parent_id=${currentFolderId}` : ""}`,
-      starred: "/api/file/starred",
-      trash: "/api/file/trash",
-      shares: "/api/file/shares"
-    };
-    const path = search ? `/api/file/search?q=${encodeURIComponent(search)}` : paths[mode];
-    if (!path) return;
-    try {
-      const res = await apiFetch(path);
-      if (!res) return;
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      if (request !== fileRequest) return;
-      files = search && mode === "starred" ? data.filter(file => file.is_starred) : data;
-      renderFiles();
-      if (search) qs("#crumbs").textContent = "Search results";
-      else renderBreadcrumb();
-      loadStats();
-    } catch {
-      if (request !== fileRequest) return;
-      files = [];
-      resetSelection();
-      qs("#fileList").innerHTML = '<div class="empty"><h3>Could not load files</h3><button class="win-btn" onclick="loadFiles()">Try again</button></div>';
-      qs("#statusItems").textContent = "Load failed";
-    }
-  }
-
-  function renderBreadcrumb() {
-    const crumbs = qs("#crumbs");
-    if (mode !== "drive") {
-      crumbs.textContent = qs(`.menu-item[data-mode="${mode}"]`).textContent;
-      return;
-    }
-    const path = [{name: "My Drive"}, ...breadcrumb];
-    crumbs.innerHTML = path.map((part, index) => {
-      const name = escapeHtml(part.name);
-      if (index === path.length - 1) return `<strong aria-current="page">${name}</strong>`;
-      return `<button class="crumb" onclick="jumpTo(${index - 1})">${name}</button><span class="crumb-sep" aria-hidden="true">›</span>`;
-    }).join("");
-  }
-
-  const names = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"});
-  function compareFiles(a, b) {
-    if (a.is_folder !== b.is_folder) return a.is_folder ? -1 : 1;
-    const order = sortOrder;
-    const byName = names.compare(a.file_name, b.file_name);
-    if (order === "reverse") return -byName;
-    if (order === "size") return b.file_size - a.file_size || byName;
-    if (order === "newest" || order === "oldest") {
-      const byDate = (a.create_date || "").localeCompare(b.create_date || "");
-      return (order === "newest" ? -byDate : byDate) || byName;
-    }
-    return byName;
-  }
-
-  function renderFiles() {
-    const list = qs("#fileList");
-    list.className = "file-grid";
-    list.classList.toggle("list-view", !canBrowseFiles() || view === "list");
-    if (mode === "shares") { renderShares(list); return; }
-    if (mode === "trash") { renderTrash(list); return; }
-    const visibleIds = new Set(files.map(file => file.id));
-    for (const id of selected) {
-      if (!visibleIds.has(id)) selected.delete(id);
-    }
-    updateSelectionBar();
-    const sorted = [...files].sort(compareFiles);
-    list.innerHTML = sorted.length ? sorted.map(fileItemHtml).join("") : emptyHtml();
-    qs("#statusItems").textContent = `${files.length} item${files.length === 1 ? "" : "s"}`;
-  }
-
-  function fileItemHtml(file) {
-    const isList = view === "list";
-    const name = escapeHtml(file.file_name);
-    const marked = selected.has(file.id);
-    const size = file.is_folder ? "Folder" : formatSize(file.file_size);
-    const star = file.is_starred ? '<span class="star" aria-label="Starred">★</span>' : "";
-    const action = selectMode
-      ? `<span class="selection-check" aria-hidden="true">${marked ? "✓" : ""}</span>`
-      : `<button class="file-more" aria-label="Actions for ${name}" title="More actions" onclick="openCtx(event, ${file.id})">•••</button>`;
-    return `<div class="file-item ${isList ? "file-row" : "file-tile"}${marked ? " selected" : ""}" data-id="${file.id}" oncontextmenu="openCtx(event, ${file.id})">
-      <button class="file-open" title="${name}" onclick="onItemClick(${file.id})" ${selectMode ? `aria-pressed="${marked}"` : ""}>
-        <span class="file-thumb">${fileIcon(file, isList ? 20 : 32)}</span>
-        <span class="file-name">${star}${name}</span>
-        <span class="file-meta">${size}</span>
-        ${isList ? `<span class="file-meta file-date">${formatDate(file.create_date)}</span>` : ""}
-      </button>
-      ${action}
-    </div>`;
-  }
-
-  function renderTrash(list) {
-    if (!files.length) { list.innerHTML = emptyHtml(); qs("#statusItems").textContent = "0 items"; return; }
-    list.innerHTML = files.map(f => `
-      <div class="file-row">
-        <div class="file-thumb">${fileIcon(f, 18)}</div>
-        <div class="file-name">${escapeHtml(f.file_name)}</div>
-        <div class="file-meta">${formatSize(f.file_size)}</div>
-        <div class="file-meta">${formatDate(f.deleted_at || f.create_date)}</div>
-        <div class="file-row-actions">
-          <button class="win-btn win-btn-sm" onclick="restoreFile(${f.id})">Restore</button>
-          <button class="win-btn win-btn-sm win-btn-danger" onclick="permanentDelete(${f.id})">Delete</button>
-        </div>
-      </div>`).join("");
-    qs("#statusItems").textContent = `${files.length} item${files.length === 1 ? "" : "s"}`;
-  }
-
-  function renderShares(list) {
-    if (!files.length) { list.innerHTML = emptyHtml(); qs("#statusItems").textContent = "0 links"; return; }
-    list.innerHTML = files.map(s => `
-      <div class="file-row">
-        <div class="file-thumb">LINK</div>
-        <div class="file-name">/shared/${escapeHtml(s.token.slice(0, 10))}…</div>
-        <div class="file-meta">expires ${formatDate(s.expire_at)}</div>
-        <div class="file-meta"></div>
-        <div class="file-row-actions">
-          <button class="win-btn win-btn-sm" onclick="copyShare('${s.token}')">Copy</button>
-          <button class="win-btn win-btn-sm" onclick="openShared('${s.token}')">Open</button>
-          <button class="win-btn win-btn-sm win-btn-danger" onclick="revokeShare('${s.token}')">Revoke</button>
-        </div>
-      </div>`).join("");
-    qs("#statusItems").textContent = `${files.length} link${files.length === 1 ? "" : "s"}`;
-  }
-
-  function emptyHtml() {
-    if (canBrowseFiles() && qs("#searchInput").value.trim()) {
-      return '<div class="empty"><h3>No matching files</h3><p>Try a different search.</p></div>';
-    }
-    const map = {
-      drive: ["This folder is empty", "Upload files or create a new folder"],
-      starred: ["No starred files", "Star files to find them quickly"],
-      trash: ["Trash is empty", "Deleted files appear here for 30 days"],
-      shares: ["No shared links", "Share a file to generate a link"]
-    };
-    const [h, p] = map[mode] || map.drive;
-    if (mode === "drive") {
-        return `<div class="empty">
-        <h3>${h}</h3><p>Drop files here or choose them from your device.</p>
-        <button class="win-btn" onclick="openUpload()">Choose files</button></div>`;
-    }
-    return `<div class="empty"><h3>${h}</h3><p>${p}</p></div>`;
-  }
-
-  // ---- Navigation ---------------------------------------------------------
-  function rememberHistoryEnd(entry) {
-    sessionStorage.setItem("vault_history_end", `${entry.key}:${entry.index}`);
-  }
-
-  function updateHistoryButtons() {
-    const entry = history.state.vault;
-    const [key, end] = (sessionStorage.getItem("vault_history_end") || "").split(":");
-    qs("#btnBack").disabled = entry.index === 0;
-    qs("#btnForward").disabled = entry.key !== key || entry.index >= Number(end);
-  }
-
-  function showLocation(entry) {
-    fileRequest++;
-    clearTimeout(searchTimer);
-    qs("#searchInput").value = "";
-    closeCtx();
-    closeAllModals();
-    toggleSidebar(false);
-    resetSelection();
-    mode = entry.mode === "admin" && !user.is_admin ? "drive" : entry.mode;
-    breadcrumb = entry.path;
-    currentFolderId = breadcrumb.at(-1)?.id ?? null;
-    files = [];
-    updateHistoryButtons();
-    qsa(".menu-item[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
-    qs("#btnNewFolder").hidden = mode !== "drive";
-    qs("#btnUpload").hidden = mode !== "drive";
-    qs("#searchBar").hidden = !canBrowseFiles();
-    qs("#btnSelect").hidden = !canBrowseFiles();
-    qs("#viewTools").hidden = !canBrowseFiles();
-    const searchLabel = mode === "starred" ? "Search Starred" : "Search My Drive";
-    qs("#searchInput").placeholder = searchLabel;
-    qs("#searchInput").setAttribute("aria-label", searchLabel);
-    qs("#content").scrollTop = 0;
-    qs("#btnEmptyTrash").hidden = mode !== "trash";
-    qs("#dropZone").style.display = "none";
-    if (mode === "admin") {
-      loadStats();
-      renderAdmin();
-    } else {
-      renderBreadcrumb();
-      qs("#fileList").textContent = "Loading...";
-      qs("#statusItems").textContent = "Loading...";
-      loadFiles();
-    }
-  }
-
-  function navigate(nextMode, path = []) {
-    const current = history.state.vault;
-    if (nextMode === mode && (path.at(-1)?.id ?? null) === currentFolderId) {
-      if (qs("#searchInput").value) showLocation(current);
-      return;
-    }
-    const entry = {key: current.key, index: current.index + 1, mode: nextMode, path};
-    history.pushState({vault: entry}, "");
-    rememberHistoryEnd(entry);
-    showLocation(entry);
-  }
-
-  async function enterFolder(id) {
-    const f = files.find(x => x.id === id);
-    if (!f) return;
-    const folder = {id, name: f.file_name};
-    if (mode === "drive" && f.parent_id === currentFolderId) {
-      navigate("drive", [...breadcrumb, folder]);
-      return;
-    }
-    if (f.parent_id === null) {
-      navigate("drive", [folder]);
-      return;
-    }
-    const request = fileRequest;
-    try {
-      const res = await apiFetch("/api/file/folders");
-      if (!res) return;
-      if (!res.ok) throw new Error();
-      const folders = new Map((await res.json()).map(item => [item.id, item]));
-      if (request !== fileRequest) return;
-      const path = [folder];
-      for (let parent = folders.get(f.parent_id); parent; parent = folders.get(parent.parent_id)) {
-        path.push({id: parent.id, name: parent.file_name});
-        folders.delete(parent.id);
-      }
-      navigate("drive", path.reverse());
-    } catch {
-      if (request === fileRequest) toast("Could not open the folder.", "error");
-    }
-  }
-  function jumpTo(i) { navigate("drive", breadcrumb.slice(0, i + 1)); }
-
-  // ---- Open / preview / download -----------------------------------------
-  function openFile(id) {
-    const f = files.find(x => x.id === id);
-    if (!f) return;
-    if (f.is_folder) { enterFolder(id); return; }
-    const t = f.file_type || "";
-    if (t.startsWith("image/") || t.startsWith("video/") || t === "application/pdf" || t.startsWith("text/")) openPreview(f);
-    else window.location.href = downloadUrl(id);
-  }
-
-  function openPreview(f) {
-    const request = ++previewRequest;
-    const t = f.file_type || "";
-    const url = mediaUrl(f.id);
-    qs("#previewTitle").textContent = f.file_name;
-    qs("#previewDownload").href = downloadUrl(f.id);
-    const body = qs("#previewBody");
-    if (t.startsWith("image/")) body.innerHTML = `<img src="${url}" style="max-width:100%;height:auto;"/>`;
-    else if (t.startsWith("video/")) body.innerHTML = `<video src="${url}" controls style="max-width:100%;"></video>`;
-    else if (t === "application/pdf") body.innerHTML = `<iframe src="${url}" style="width:100%;height:60vh;border:none;"></iframe>`;
-    else if (t.startsWith("text/")) {
-      body.textContent = "Loading preview...";
-      fetch(url).then(async response => {
-        if (!response.ok) throw new Error();
-        const text = await response.text();
-        if (request !== previewRequest) return;
-        const preview = document.createElement("pre");
-        preview.style.cssText = "text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;";
-        preview.textContent = text;
-        body.replaceChildren(preview);
-      }).catch(() => {
-        if (request === previewRequest) body.textContent = "Could not load the preview.";
-      });
-    }
-    else body.innerHTML = `<p>No preview available.</p>`;
-    openModal("previewModal");
-  }
-
-  function updateViewButton() {
-    const button = qs("#btnView");
-    const nextView = view === "grid" ? "list" : "grid";
-    button.title = nextView === "list" ? "List View" : "Grid View";
-    button.setAttribute("aria-label", button.title);
-    qs(".toolbar-icon", button).className = `toolbar-icon toolbar-icon--${nextView}`;
-  }
-
-  function toggleView() {
-    view = view === "grid" ? "list" : "grid";
-    localStorage.setItem("vault_view", view);
-    updateViewButton();
-    if (mode !== "admin") renderFiles();
-  }
-
-  // ---- Selection ----------------------------------------------------------
-  function resetSelection() {
-    selectMode = false;
-    selected.clear();
-    qs("#btnSelect").textContent = "Select";
-    qs("#btnSelect").setAttribute("aria-pressed", "false");
-    qs("#selectionBar").hidden = true;
-  }
-
-  function enterSelectMode() {
-    selectMode = true;
-    qs("#btnSelect").textContent = "Done";
-    qs("#btnSelect").setAttribute("aria-pressed", "true");
-    renderFiles();
-  }
-
-  function exitSelectMode() {
-    resetSelection();
-    renderFiles();
-  }
-
-  function onItemClick(id) {
-    if (!selectMode) { openFile(id); return; }
-    const marked = !selected.has(id);
-    if (marked) selected.add(id);
-    else selected.delete(id);
-    const item = qs(`.file-item[data-id="${id}"]`);
-    item.classList.toggle("selected", marked);
-    qs(".file-open", item).setAttribute("aria-pressed", String(marked));
-    qs(".selection-check", item).textContent = marked ? "✓" : "";
-    updateSelectionBar();
-  }
-
-  function updateSelectionBar() {
-    qs("#selectionBar").hidden = !selectMode;
-    qs("#selCount").textContent = `${selected.size} of ${files.length} selected`;
-    qs("#btnSelectAll").textContent = selected.size && selected.size === files.length ? "Clear all" : "Select all";
-    qs("#btnSelectAll").disabled = !files.length;
-    qs("#btnBatchMove").disabled = !selected.size;
-    qs("#btnBatchDelete").disabled = !selected.size;
-    qs("#btnBatchDownload").disabled = !selected.size || downloading;
-  }
-
-  async function batchDownloadSelected() {
-    const ids = Array.from(selected);
-    if (!ids.length) return;
-    const button = qs("#btnBatchDownload");
-    downloading = true;
-    button.disabled = true;
-    button.textContent = "Preparing...";
-    try {
-      const res = await apiFetch("/api/file/batch-download", {
-        method: "POST",
-        body: JSON.stringify({file_ids: ids})
-      });
-      if (!res) return;
-      if (!res.ok) {
-        const {detail} = await res.json().catch(() => ({}));
-        throw new Error(typeof detail === "string" ? detail : "Could not download the selection.");
-      }
-      const url = URL.createObjectURL(await res.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "Vault selection.zip";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (error) {
-      toast(error.message || "Could not download the selection.", "error");
-    } finally {
-      downloading = false;
-      updateSelectionBar();
-      button.textContent = "Download";
-    }
-  }
-  async function batchDeleteSelected() {
-    const ids = Array.from(selected);
-    if (!ids.length) return;
-    confirmText(`Delete ${ids.length} item(s)?`, async () => {
-      const res = await apiFetch("/api/file/batch-delete", {method: "DELETE", body: JSON.stringify({file_ids: ids})});
-      if (res && res.ok) { toast("Moved to trash.", "success"); exitSelectMode(); loadFiles(); }
-    });
-  }
-  async function openBatchMove() {
-    moveAction = "batch-move";
-    qs("#moveTitle").textContent = "Move selected";
-    qs("#moveSubmitBtn").textContent = "Move Here";
-    hideAlert(qs("#moveAlert"));
-    await loadFolderOptions();
-    openModal("moveModal");
-  }
-
-  // ---- Stats --------------------------------------------------------------
-  async function loadStats() {
-    try {
-      const res = await apiFetch("/api/file/stats");
-      if (!res?.ok) return;
-      const s = await res.json();
-      const limit = s.storage_limit;
-      qs(".storage-bar").hidden = !limit;
-      if (limit) qs("#storageBarFill").style.width = Math.min(100, s.total_size / limit * 100) + "%";
-      qs("#storageText").textContent = limit ? `${formatSize(s.total_size)} / ${formatSize(limit)}` : `${formatSize(s.total_size)} used`;
-    } catch {
-      qs("#storageText").textContent = "Storage unavailable";
-      qs(".storage-bar").hidden = true;
-    }
-  }
-
-  // ---- Context menu -------------------------------------------------------
-  let renameFileId = null;
-
-  function buildCtxMenu() {
-    let menu = qs("#ctxMenu");
-    if (!menu) {
-      menu = document.createElement("div");
-      menu.id = "ctxMenu";
-      menu.className = "win-window";
-      menu.style.cssText = "position:fixed;z-index:850;min-width:170px;padding:3px;display:none;";
-      document.body.appendChild(menu);
-    }
-    return menu;
-  }
-
-  function openCtx(e, id) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (selectMode) return;
-    const ctxFile = files.find(x => x.id === id);
-    if (!ctxFile) return;
-    const items = [
-      {label: "Open", act: () => openFile(id)},
-      {label: "Download", act: () => { window.location.href = ctxFile.is_folder ? folderZipUrl(id) : downloadUrl(id); }},
-      {label: ctxFile.is_starred ? "Unstar" : "Star", act: () => toggleStar(id)},
-      {label: "Rename", act: () => openRename(id)},
-    ];
-    if (!ctxFile.is_folder) items.push({label: "Share", act: () => openShare(id)});
-    items.push({label: "Move", act: () => openMove(id)});
-    items.push({label: "Copy", act: () => openCopy(id)});
-    items.push({label: "Delete", act: () => deleteItem(id), danger: true});
-
-    const menu = buildCtxMenu();
-    menu.innerHTML = items.map(it => `<button class="menu-item" style="${it.danger ? "color:var(--danger);" : ""}">${it.label}</button>`).join("");
-    menu.style.display = "block";
-    const anchor = e.currentTarget.getBoundingClientRect();
-    const x = e.type === "click" ? anchor.right - menu.offsetWidth : e.clientX;
-    const y = e.type === "click" ? anchor.bottom : e.clientY;
-    menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + "px";
-    menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + "px";
-    qs("button", menu).focus();
-    qsa(".menu-item", menu).forEach((b, i) => b.addEventListener("click", () => { closeCtx(); items[i].act(); }));
-    setTimeout(() => document.addEventListener("click", closeCtx, {once: true}), 0);
-  }
-  function closeCtx() { const m = qs("#ctxMenu"); if (m) m.style.display = "none"; }
-
-  // ---- New folder / rename ------------------------------------------------
-  function openNewFolder() {
-    hideAlert(qs("#newFolderAlert"));
-    qs("#newFolderName").value = "";
-    openModal("newFolderModal");
-    setTimeout(() => qs("#newFolderName").focus(), 50);
-  }
-  async function submitNewFolder() {
-    const name = qs("#newFolderName").value.trim();
-    if (!name) { showAlert(qs("#newFolderAlert"), "Enter a folder name."); return; }
-    const res = await apiFetch("/api/file/folder", {method: "POST", body: JSON.stringify({folder_name: name, parent_id: currentFolderId})});
-    if (res && res.ok) { closeModal("newFolderModal"); toast("Folder created.", "success"); loadFiles(); }
-    else { const d = await res.json(); showAlert(qs("#newFolderAlert"), d.detail || "Failed."); }
-  }
-
-  function openRename(id) {
-    const f = files.find(x => x.id === id);
-    if (!f) return;
-    hideAlert(qs("#renameAlert"));
-    qs("#renameName").value = f.file_name;
-    renameFileId = id;
-    openModal("renameModal");
-    setTimeout(() => qs("#renameName").select(), 50);
-  }
-  async function submitRename() {
-    const name = qs("#renameName").value.trim();
-    if (!name) { showAlert(qs("#renameAlert"), "Enter a name."); return; }
-    const res = await apiFetch(`/api/file/rename/${renameFileId}`, {method: "PATCH", body: JSON.stringify({new_name: name})});
-    if (res && res.ok) { closeModal("renameModal"); toast("Renamed.", "success"); loadFiles(); }
-    else { const d = await res.json(); showAlert(qs("#renameAlert"), d.detail || "Failed."); }
-  }
-
-  // ---- Star / delete ------------------------------------------------------
-  async function toggleStar(id) {
-    const res = await apiFetch(`/api/file/star/${id}`, {method: "PATCH"});
-    if (res && res.ok) loadFiles();
-  }
-  function deleteItem(id) {
-    const f = files.find(x => x.id === id);
-    confirmText(`Delete "${f ? f.file_name : "item"}"?`, async () => {
-      const res = await apiFetch(`/api/file/delete/${id}`, {method: "DELETE"});
-      if (res && res.ok) { toast("Moved to trash.", "success"); loadFiles(); }
-    });
-  }
-  function restoreFile(id) {
-    apiFetch(`/api/file/trash/restore/${id}`, {method: "PATCH"}).then(res => { if (res && res.ok) { toast("Restored.", "success"); loadFiles(); } });
-  }
-  function permanentDelete(id) {
-    confirmText("Permanently delete this item? This cannot be undone.", async () => {
-      const res = await apiFetch(`/api/file/trash/permanent/${id}`, {method: "DELETE"});
-      if (res && res.ok) { toast("Deleted.", "success"); loadFiles(); }
-    });
-  }
-  function emptyTrash() {
-    confirmText("Permanently delete everything in the trash?", async () => {
-      const res = await apiFetch("/api/file/trash/empty", {method: "DELETE"});
-      if (res && res.ok) { toast("Trash emptied.", "success"); loadFiles(); }
-    });
-  }
-
-  function confirmText(text, cb) {
-    qs("#confirmText").textContent = text;
-    confirmCallback = cb;
-    openModal("confirmModal");
-  }
-  function confirmAction() {
-    const cb = confirmCallback;
-    closeModal("confirmModal");
-    if (cb) cb();
-  }
-
-  // ---- Move / copy --------------------------------------------------------
-  async function openMove(id) {
-    moveAction = "move"; moveFileId = id;
-    qs("#moveTitle").textContent = "Move";
-    qs("#moveSubmitBtn").textContent = "Move Here";
-    hideAlert(qs("#moveAlert"));
-    await loadFolderOptions();
-    openModal("moveModal");
-  }
-  async function openCopy(id) {
-    moveAction = "copy"; moveFileId = id;
-    qs("#moveTitle").textContent = "Copy";
-    qs("#moveSubmitBtn").textContent = "Copy Here";
-    hideAlert(qs("#moveAlert"));
-    await loadFolderOptions();
-    openModal("moveModal");
-  }
-  async function loadFolderOptions() {
-    const sel = qs("#moveTarget");
-    const res = await apiFetch("/api/file/folders");
-    const folders = res ? await res.json() : [];
-    const byParent = {};
-    folders.forEach(f => { (byParent[f.parent_id] = byParent[f.parent_id] || []).push(f); });
-    const opts = [];
-    (function walk(parentId, depth) {
-      (byParent[parentId] || []).forEach(f => {
-        opts.push(`<option value="${f.id}">${"&nbsp;&nbsp;".repeat(depth)}${escapeHtml(f.file_name)}</option>`);
-        walk(f.id, depth + 1);
-      });
-    })(null, 0);
-    sel.innerHTML = `<option value="">My Drive (root)</option>` + opts.join("");
-  }
-  async function submitMove() {
-    const button = qs("#moveSubmitBtn");
-    const alert = qs("#moveAlert");
-    if (button.disabled) return;
-    const target = qs("#moveTarget").value;
-    const action = moveAction;
-    const batch = action === "batch-move";
-    const body = {
-      ...(batch ? {file_ids: Array.from(selected)} : {file_id: moveFileId}),
-      new_parent_id: target === "" ? null : Number(target)
-    };
-    const fallback = action === "copy" ? "Could not copy the item." : "Could not move the selection.";
-    button.disabled = true;
-    hideAlert(alert);
-    try {
-      const res = await apiFetch(`/api/file/${action}`, {
-        method: action === "copy" ? "POST" : "PATCH",
-        body: JSON.stringify(body)
-      });
-      if (!res) return;
-      if (!res.ok) {
-        showAlert(alert, await responseMessage(res, fallback));
-        return;
-      }
-      closeModal("moveModal");
-      toast(action === "copy" ? "Copied." : "Moved.", "success");
-      if (batch) exitSelectMode();
-      loadFiles();
-    } catch {
-      showAlert(alert, fallback);
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  // ---- Share --------------------------------------------------------------
-  function openShare(id) {
-    shareFileId = id;
-    hideAlert(qs("#shareAlert"));
-    qs("#shareResult").style.display = "none";
-    qs("#shareExpire").value = "24";
-    qs("#shareCreateBtn").style.display = "";
-    openModal("shareModal");
-  }
-  async function submitShare() {
-    const hours = parseInt(qs("#shareExpire").value, 10) || 24;
-    const res = await apiFetch("/api/file/share", {method: "POST", body: JSON.stringify({file_id: shareFileId, expire_hours: hours})});
-    const d = await res.json();
-    if (res && res.ok) {
-      qs("#shareCreateBtn").style.display = "none";
-      qs("#shareResult").style.display = "block";
-      qs("#shareUrl").value = `${API}${d.url}`;
-    } else {
-      showAlert(qs("#shareAlert"), d.detail || "Failed.");
-    }
-  }
-  function copyShare(token) {
-    navigator.clipboard.writeText(`${API}/api/file/shared/${token}`).then(() => toast("Link copied.", "success"));
-  }
-  function openShared(token) { window.open(`${API}/api/file/shared/${token}`, "_blank"); }
-  async function revokeShare(token) {
-    const res = await apiFetch(`/api/file/share/${token}`, {method: "DELETE"});
-    if (res && res.ok) { toast("Link revoked.", "success"); loadFiles(); }
-  }
-
-  // ---- Upload / search ----------------------------------------------------
-  function openUpload() {
-    if (uploading) { toast("Wait for the current upload to finish."); return; }
-    qs("#fileInput").click();
-  }
-  async function uploadFiles(fileList, destination = breadcrumb) {
-    const batch = Array.from(fileList || []);
-    if (!batch.length) return;
-    if (uploading) {
-      toast("Wait for the current upload to finish.");
-      return;
-    }
-    uploading = true;
-    const parent = destination.at(-1)?.id ?? null;
-    const folder = destination.at(-1)?.name || "My Drive";
-    const path = `/api/file/upload${parent ? `?parent_id=${parent}` : ""}`;
-    const status = qs("#uploadStatus");
-    const progress = qs("#uploadProgress");
-    const message = qs("#uploadMessage");
-    const percent = qs("#uploadPercent");
-    const info = qs("#uploadInfo");
-    const errors = qs("#uploadErrors");
-    const retry = qs("#uploadRetry");
-    const dismiss = qs("#uploadDismiss");
-    const failures = [];
-    const totalBytes = batch.reduce((sum, file) => sum + file.size, 0);
-    let sentBytes = 0;
-    let savedBytes = 0;
-    let savedName = "";
-    errors.replaceChildren();
-    errors.hidden = retry.hidden = dismiss.hidden = true;
-    retry.onclick = null;
-    status.dataset.state = "active";
-    qs("#btnUpload").disabled = true;
-    status.hidden = progress.hidden = percent.hidden = false;
-    const updateProgress = (index, file, fraction) => {
-      const transferred = sentBytes + Math.round(file.size * fraction);
-      const ratio = totalBytes ? transferred / totalBytes : (index + fraction) / batch.length;
-      progress.value = Math.min(100, ratio * 100);
-      percent.textContent = Math.floor(progress.value) + "%";
-      info.textContent = `${formatSize(transferred)} of ${formatSize(totalBytes)} · ${folder}`;
-    };
-    try {
-      for (const [index, file] of batch.entries()) {
-        const label = `${index + 1} of ${batch.length} · ${file.name}`;
-        message.textContent = `Uploading ${label}`;
-        updateProgress(index, file, 0);
-        try {
-          const xhr = await uploadFile(path, file, fraction => updateProgress(index, file, fraction), () => {
-            updateProgress(index, file, 1);
-            message.textContent = `Saving ${label}`;
-          });
-          if (xhr.status === 401) { auth.logout(); return; }
-          if (xhr.status < 200 || xhr.status >= 300) {
-            const detail = xhr.response?.detail;
-            throw new Error(typeof detail === "string" ? detail : "The server could not save this file.");
-          }
-          savedBytes += file.size;
-          savedName = xhr.response?.filename || file.name;
-        } catch (error) {
-          failures.push(file);
-          const row = document.createElement("li");
-          row.textContent = `${file.name} — ${error.message}`;
-          errors.appendChild(row);
-        }
-        sentBytes += file.size;
-      }
-      const count = batch.length - failures.length;
-      progress.hidden = percent.hidden = true;
-      dismiss.hidden = false;
-      if (failures.length) {
-        status.dataset.state = "error";
-        message.textContent = `${count} of ${batch.length} uploaded · ${failures.length} failed`;
-        errors.hidden = retry.hidden = false;
-        retry.onclick = () => uploadFiles(failures, destination);
-      } else {
-        status.dataset.state = "success";
-        message.textContent = count === 1 ? `Uploaded ${savedName}` : `Uploaded ${count} files`;
-      }
-      info.textContent = `${formatSize(savedBytes)} saved in ${folder}`;
-      if (count) {
-        if (mode === "drive" && parent === currentFolderId) loadFiles();
-        else loadStats();
-      }
-    } finally {
-      qs("#btnUpload").disabled = false;
-      uploading = false;
-    }
-  }
-
-  function onSearchInput() {
-    clearTimeout(searchTimer);
-    fileRequest++;
-    resetSelection();
-    files = [];
-    qs("#fileList").textContent = "Searching...";
-    qs("#statusItems").textContent = "Searching...";
-    qs("#content").scrollTop = 0;
-    searchTimer = setTimeout(loadFiles, 250);
-  }
-
-  // ---- Admin --------------------------------------------------------------
-  async function renderAdmin() {
-    qs("#crumbs").textContent = "Admin Console";
-    const list = qs("#fileList");
-    list.className = "";
-    list.innerHTML = `
-      <div class="win-tabs">
-        <button class="win-tab ${adminTab === "users" ? "active" : ""}" onclick="setAdminTab('users')">Users</button>
-        <button class="win-tab ${adminTab === "requests" ? "active" : ""}" onclick="setAdminTab('requests')">Account Requests</button>
-      </div>
-      <div id="adminBody"></div>`;
-    qs("#statusItems").textContent = "Admin";
-    if (adminTab === "users") loadUsers(); else loadRequests();
-  }
-  function setAdminTab(t) { adminTab = t; renderAdmin(); }
-
-  async function loadUsers() {
-    const body = qs("#adminBody");
-    const [usersRes, cfgRes] = await Promise.all([apiFetch("/api/admin/users"), apiFetch("/api/admin/config")]);
-    if (!usersRes?.ok || !body?.isConnected) return;
-    const users = await usersRes.json();
-    const cfg = cfgRes?.ok ? await cfgRes.json() : {max_account: 0};
-    if (!body.isConnected) return;
-    adminUsers = users;
-    const slots = Math.max(0, cfg.max_account - users.filter(u => !u.is_admin).length);
-    body.innerHTML = `
-      <div style="margin-bottom:10px;font-size:12px;">${slots} of ${cfg.max_account} member slots available</div>
-      <div class="win-table-wrap"><table class="win-table">
-        <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
-        <tbody>${users.map(u => adminUserRow(u)).join("")}</tbody>
-      </table></div>`;
-  }
-
-  function adminUserRow(u) {
-    const self = u.name === user?.name;
-    let status = `<span class="badge badge-active">Active</span>`;
-    if (u.is_dormant) status = `<span class="badge badge-dormant">Dormant</span>`;
-    if (u.locked_until && new Date(u.locked_until) > new Date()) status = `<span class="badge badge-locked">Locked</span>`;
-    const role = u.is_admin ? `<span class="badge badge-admin">Admin</span>` : `<span class="badge badge-member">Member</span>`;
-    const actions = [];
-    actions.push(`<button class="win-btn win-btn-sm" onclick="openStorageModal(${u.id})">Limit</button>`);
-    if (!u.is_admin && !self) {
-      if (u.is_dormant) actions.push(`<button class="win-btn win-btn-sm" onclick="adminDormantUnlock(${u.id})">Reactivate</button>`);
-      else if (u.locked_until && new Date(u.locked_until) > new Date()) actions.push(`<button class="win-btn win-btn-sm" onclick="adminUnlock(${u.id})">Unlock</button>`);
-      else actions.push(`<button class="win-btn win-btn-sm" onclick="adminLock(${u.id})">Lock</button>`);
-      actions.push(`<button class="win-btn win-btn-sm win-btn-danger" onclick="adminDeleteUser(${u.id})">Delete</button>`);
-    }
-    return `<tr>
-      <td>${escapeHtml(u.name)}</td>
-      <td>${escapeHtml(u.email || "")}</td>
-      <td>${role}</td>
-      <td>${status}</td>
-      <td>${formatDateTime(u.last_login)}</td>
-      <td><div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap;">${actions.join("")}</div></td>
-    </tr>`;
-  }
-
-  async function loadRequests() {
-    const body = qs("#adminBody");
-    const res = await apiFetch("/api/admin/requests");
-    const reqs = res ? await res.json() : [];
-    if (!reqs.length) { body.innerHTML = `<div class="empty"><h3>No pending requests</h3><p>New account requests will appear here.</p></div>`; return; }
-    body.innerHTML = reqs.map(r => `
-      <div class="win-window" style="margin-bottom:8px;">
-        <div class="modal-body" style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;">
-          <div style="flex:1;min-width:200px;">
-            <div style="font-weight:bold;">${escapeHtml(r.name)}</div>
-            <div style="font-size:11px;color:var(--text-dim);">${escapeHtml(r.email)}</div>
-            ${r.message ? `<div style="font-size:11px;margin-top:4px;padding:4px;background:#fff;box-shadow:inset -1px -1px 0 #fff, inset 1px 1px 0 #808080;">${escapeHtml(r.message)}</div>` : ""}
-          </div>
-          <div style="display:flex;gap:6px;">
-            <button class="win-btn win-btn-sm" onclick="approveRequest(${r.id})">Approve</button>
-            <button class="win-btn win-btn-sm win-btn-danger" onclick="rejectRequest(${r.id})">Reject</button>
-          </div>
-        </div>
-      </div>`).join("");
-  }
-
-  async function approveRequest(id) {
-    const res = await apiFetch(`/api/admin/requests/${id}/approve`, {method: "POST"});
-    if (res && res.ok) { toast("Account approved.", "success"); loadRequests(); }
-    else { const d = await res.json(); toast(d.detail || "Failed.", "error"); }
-  }
-  async function rejectRequest(id) {
-    const res = await apiFetch(`/api/admin/requests/${id}/reject`, {method: "DELETE"});
-    if (res && res.ok) { toast("Request rejected.", "success"); loadRequests(); }
-  }
-  async function adminLock(id) { await apiFetch(`/api/admin/users/${id}/lock`, {method: "PATCH"}); loadUsers(); }
-  async function adminUnlock(id) { await apiFetch(`/api/admin/users/${id}/unlock`, {method: "PATCH"}); loadUsers(); }
-  async function adminDormantUnlock(id) { await apiFetch(`/api/admin/users/${id}/dormant-unlock`, {method: "PATCH"}); loadUsers(); }
-  function adminDeleteUser(id) {
-    const target = adminUsers.find(member => member.id === id);
-    if (!target) return;
-    confirmText(`Delete user "${target.name}" and all their files?`, async () => {
-      const res = await apiFetch(`/api/admin/users/${id}`, {method: "DELETE"});
-      if (res && res.ok) { toast("User deleted.", "success"); loadUsers(); }
-    });
-  }
-  function openStorageModal(id) {
-    const target = adminUsers.find(member => member.id === id);
-    if (!target) return;
-    storageTargetId = id;
-    qs("#storageTargetName").textContent = `Set storage limit for "${target.name}"`;
-    qs("#storageLimitInput").value = target.storage_limit ? (target.storage_limit / 1073741824).toFixed(1) : "";
-    hideAlert(qs("#storageAlert"));
-    openModal("storageModal");
-  }
-  async function submitStorageLimit() {
-    const val = qs("#storageLimitInput").value.trim();
-    const limitGb = val === "" ? null : Number(val);
-    if (limitGb !== null && (!Number.isFinite(limitGb) || limitGb <= 0 || limitGb >= 2 ** 33)) {
-      showAlert(qs("#storageAlert"), "Enter a valid number of GB."); return;
-    }
-    const params = limitGb !== null ? `?limit_gb=${limitGb}` : "";
-    const res = await apiFetch(`/api/admin/users/${storageTargetId}/storage-limit${params}`, {method: "PATCH"});
-    if (!res) return;
-    if (res.ok) { closeModal("storageModal"); toast("Storage limit updated.", "success"); loadUsers(); }
-    else showAlert(qs("#storageAlert"), await responseMessage(res, "Could not update the storage limit."));
-  }
-
-  // ---- Settings -----------------------------------------------------------
-  function openSettings() {
-    hideAlert(qs("#settingsAlert"));
-    qs("#setName").value = user?.name || "";
-    qs("#setEmail").value = user?.email || "";
-    openModal("settingsModal");
-  }
-  async function submitName() {
-    const new_name = qs("#setName").value.trim();
-    const password = qs("#setNamePw").value;
-    const res = await apiFetch("/api/user/settings/name", {method: "PATCH", body: JSON.stringify({new_name, password})});
-    const d = await res.json();
-    if (res && res.ok) {
-      if (d.access_token) auth.setToken(d.access_token);
-      showAlert(qs("#settingsAlert"), "Username updated.", "success");
-      loadMe();
-    } else showAlert(qs("#settingsAlert"), d.detail || "Failed.");
-  }
-  async function submitEmail() {
-    const new_email = qs("#setEmail").value.trim();
-    const password = qs("#setEmailPw").value;
-    const res = await apiFetch("/api/user/settings/email", {method: "PATCH", body: JSON.stringify({new_email, password})});
-    const d = await res.json();
-    if (res && res.ok) showAlert(qs("#settingsAlert"), "Email updated.", "success");
-    else showAlert(qs("#settingsAlert"), d.detail || "Failed.");
-  }
-  async function submitPassword() {
-    const cur = qs("#setCurPw").value, np = qs("#setNewPw").value, np2 = qs("#setNewPw2").value;
-    if (!cur || !np || !np2) { showAlert(qs("#settingsAlert"), "Fill in all password fields."); return; }
-    if (np !== np2) { showAlert(qs("#settingsAlert"), "New passwords do not match."); return; }
-    const res = await apiFetch("/api/user/settings/password", {method: "PATCH", body: JSON.stringify({current_password: cur, new_password: np, new_password2: np2})});
-    const d = await res.json();
-    if (res && res.ok) { showAlert(qs("#settingsAlert"), "Password updated.", "success"); qs("#setCurPw").value = qs("#setNewPw").value = qs("#setNewPw2").value = ""; }
-    else showAlert(qs("#settingsAlert"), d.detail || "Failed.");
-  }
-  function deleteAccount() {
-    const password = qs("#delPw").value;
-    if (!password) { showAlert(qs("#settingsAlert"), "Enter your password."); return; }
-    confirmText("Delete your account and all files? This cannot be undone.", async () => {
-      const res = await apiFetch("/api/user/settings/delete", {method: "DELETE", body: JSON.stringify({password})});
-      if (res && res.ok) auth.logout();
-      else { const d = await res.json(); showAlert(qs("#settingsAlert"), d.detail || "Failed."); }
-    });
-  }
-
-  // ---- Events -------------------------------------------------------------
-  function bindEvents() {
-    qs("#btnMenu").addEventListener("click", () => toggleSidebar());
-    qs("#btnBack").addEventListener("click", () => history.back());
-    qs("#btnForward").addEventListener("click", () => history.forward());
-    window.addEventListener("popstate", event => {
-      if (event.state?.vault) showLocation(event.state.vault);
-    });
-    window.addEventListener("pageshow", () => {
-      if (auth.require()) updateHistoryButtons();
-    });
-    qs("#btnSignOut").addEventListener("click", () => auth.logout());
-    qs("#btnNewFolder").addEventListener("click", openNewFolder);
-    qs("#btnUpload").addEventListener("click", openUpload);
-    qs("#uploadDismiss").addEventListener("click", () => {
-      qs("#uploadStatus").hidden = true;
-      qs("#uploadRetry").onclick = null;
-      qs("#uploadErrors").replaceChildren();
-    });
-    qs("#sortFiles").addEventListener("change", event => {
-      sortOrder = event.target.value;
-      localStorage.setItem("vault_sort", sortOrder);
-      renderFiles();
-    });
-    qs("#btnSelectAll").addEventListener("click", () => {
-      selected = selected.size === files.length ? new Set() : new Set(files.map(file => file.id));
-      renderFiles();
-    });
-    qs("#btnSelect").addEventListener("click", () => { if (selectMode) exitSelectMode(); else enterSelectMode(); });
-    qs("#btnBatchDownload").addEventListener("click", batchDownloadSelected);
-    qs("#btnEmptyTrash").addEventListener("click", emptyTrash);
-    qs("#btnView").addEventListener("click", toggleView);
-    qs("#btnRefresh").addEventListener("click", () => {
-      clearTimeout(searchTimer);
-      if (mode === "admin") renderAdmin();
-      else loadFiles();
-    });
-    qs("#searchInput").addEventListener("input", onSearchInput);
-    qs("#fileInput").addEventListener("change", e => { uploadFiles(e.target.files); e.target.value = ""; });
-
-    qsa(".menu-item[data-mode]").forEach(b => b.addEventListener("click", () => {
-      const m = b.dataset.mode;
-      toggleSidebar(false);
-      if (m === "settings") openSettings();
-      else navigate(m);
-    }));
-
-    const dz = qs("#dropZone");
-    let dragDepth = 0;
-    const isFileDrag = event => event.dataTransfer?.types.includes("Files");
-    window.addEventListener("dragenter", event => {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      if (mode !== "drive" || activeModal()) return;
-      qs("#dropTarget").textContent = breadcrumb.at(-1)?.name || "My Drive";
-      if (dz.style.display === "none") dragDepth = 0;
-      dragDepth++;
-      dz.style.display = "flex";
-    });
-    window.addEventListener("dragleave", () => {
-      if (dragDepth > 0 && --dragDepth === 0) dz.style.display = "none";
-    });
-    window.addEventListener("dragover", event => {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = mode === "drive" && !activeModal() ? "copy" : "none";
-    });
-    window.addEventListener("drop", event => {
-      if (!isFileDrag(event)) return;
-      event.preventDefault();
-      dragDepth = 0;
-      dz.style.display = "none";
-      if (mode === "drive" && !activeModal()) uploadFiles(event.dataTransfer.files);
-    });
-
-    document.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
-      closeCtx();
-      const overlay = activeModal();
-      if (overlay) closeModal(overlay.id);
-      else toggleSidebar(false);
-    });
-  }
-
-  document.addEventListener("vault-window-close", event => {
-    closeModal(event.target.closest(".modal-overlay").id);
-  });
-  init();
-
-
-  </script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/navigation.js?v=6"></script>
+  <script src="js/upload.js?v=6"></script>
+  <script src="js/preview.js?v=6"></script>
+  <script src="js/desktop.js?v=6"></script>
+  <script src="js/admin.js?v=6"></script>
+  <script src="js/settings.js?v=6"></script>
+  <script src="js/actions.js?v=6"></script>
+  <script src="js/dashboard.js?v=6"></script>
 </body>
 </html>
