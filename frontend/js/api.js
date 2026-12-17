@@ -54,7 +54,7 @@ function uploadFile(path, file, onProgress, onSent) {
     });
     xhr.upload.addEventListener("load", onSent);
     xhr.addEventListener("load", () => resolve(xhr));
-    const fail = () => reject(new Error(`Could not upload ${file.name}.`));
+    const fail = () => reject(new Error("Connection interrupted. Check the destination before retrying."));
     xhr.addEventListener("error", fail);
     xhr.addEventListener("abort", fail);
     xhr.open("POST", `${API}${path}`);
@@ -144,6 +144,7 @@ function toast(msg, type = "info") {
   }
   const t = document.createElement("div");
   t.className = `win-toast win-toast-${type}`;
+  t.setAttribute("role", type === "error" ? "alert" : "status");
   t.textContent = msg;
   wrap.appendChild(t);
   setTimeout(() => t.classList.add("show"), 10);

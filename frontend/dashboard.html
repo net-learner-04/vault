@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Vault Drive</title>
   <link rel="icon" href="icon/icon.png"/>
-  <link rel="stylesheet" href="css/style.css?v=classic-controls-1"/>
-  <script src="js/window-controls.js?v=classic-controls-1" defer></script>
+  <link rel="stylesheet" href="css/style.css?v=drive-3"/>
+  <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
 <body>
   <div class="desktop">
@@ -14,35 +14,31 @@
       <div class="win-titlebar">
         <img class="title-icon" src="icon/icon.png" alt=""/>
         <span class="title-text" id="winTitle">Vault Drive</span>
-        <vault-window-controls static-size sign-out></vault-window-controls>
+        <vault-window-controls sign-out></vault-window-controls>
       </div>
 
       <div class="toolbar">
-        <button class="win-btn win-btn-icon mobile-menu-btn" id="btnMenu" title="Menu">☰</button>
-        <button class="win-btn win-btn-icon" id="btnBack" title="Back" aria-label="Back" disabled>
-          <span class="nav-arrow" aria-hidden="true"></span>
-        </button>
-        <button class="win-btn win-btn-icon" id="btnForward" title="Forward" aria-label="Forward" disabled>
-          <span class="nav-arrow nav-arrow--right" aria-hidden="true"></span>
-        </button>
-        <div class="addressbar" id="searchBar">
-          <input class="win-input" type="search" id="searchInput" placeholder="Search files..." aria-label="Search files"/>
+        <div class="tool-group navigation-tools">
+          <button class="win-btn win-btn-icon mobile-menu-btn" id="btnMenu" title="Menu" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+          <button class="win-btn win-btn-icon" id="btnBack" title="Back" aria-label="Back" disabled>
+            <span class="nav-arrow" aria-hidden="true"></span>
+          </button>
+          <button class="win-btn win-btn-icon" id="btnForward" title="Forward" aria-label="Forward" disabled>
+            <span class="nav-arrow nav-arrow--right" aria-hidden="true"></span>
+          </button>
+          <button class="win-btn win-btn-icon" id="btnRefresh" title="Refresh" aria-label="Refresh">
+            <span class="toolbar-icon toolbar-icon--refresh" aria-hidden="true"></span>
+          </button>
         </div>
-        <button class="win-btn" id="btnNewFolder">New Folder</button>
-        <button class="win-btn" id="btnUpload">Upload</button>
-        <button class="win-btn" id="btnSelect">Select</button>
-        <button class="win-btn" id="btnEmptyTrash" hidden>Empty Trash</button>
-        <button class="win-btn win-btn-icon" id="btnView" title="List View" aria-label="List View">
-          <span class="toolbar-icon toolbar-icon--list" aria-hidden="true"></span>
-        </button>
-        <button class="win-btn win-btn-icon" id="btnRefresh" title="Refresh" aria-label="Refresh">
-          <span class="toolbar-icon toolbar-icon--refresh" aria-hidden="true"></span>
-        </button>
-      </div>
-
-      <div class="upload-progress" id="uploadStatus" hidden>
-        <div id="uploadMessage" role="status"></div>
-        <progress id="uploadProgress" max="100" value="0" aria-label="Upload progress"></progress>
+        <div class="addressbar" id="searchBar">
+          <input class="win-input" type="search" id="searchInput" placeholder="Search My Drive" aria-label="Search My Drive"/>
+        </div>
+        <div class="tool-group file-tools">
+          <button class="win-btn win-btn-primary" id="btnUpload"><span class="upload-symbol" aria-hidden="true"></span>Upload</button>
+          <button class="win-btn" id="btnNewFolder"><img src="icon/directory.png" width="16" height="16" alt=""/>New Folder</button>
+          <button class="win-btn" id="btnSelect" aria-pressed="false">Select</button>
+          <button class="win-btn" id="btnEmptyTrash" hidden>Empty Trash</button>
+        </div>
       </div>
 
       <div class="app-body">
@@ -64,19 +60,42 @@
 
         <main class="content" id="content">
           <div class="content-head">
-            <div class="crumbs" id="crumbs"></div>
+            <nav class="crumbs" id="crumbs" aria-label="Location"></nav>
+            <div class="tool-group" id="viewTools">
+              <select class="win-select" id="sortFiles" aria-label="Sort files">
+                <option value="name">Name A–Z</option>
+                <option value="reverse">Name Z–A</option>
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="size">Largest first</option>
+              </select>
+              <button class="win-btn win-btn-icon" id="btnView" title="List View" aria-label="List View">
+                <span class="toolbar-icon toolbar-icon--list" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
-          <div id="selectionBar" style="display:none;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <span id="selCount" style="font-size:13px;">0 selected</span>
+          <div id="selectionBar" hidden>
+            <span id="selCount" role="status">0 selected</span>
+            <button class="win-btn win-btn-sm" id="btnSelectAll">Select all</button>
             <button class="win-btn win-btn-sm" id="btnBatchDownload">Download</button>
-            <button class="win-btn win-btn-sm" onclick="batchDeleteSelected()">Delete</button>
-            <button class="win-btn win-btn-sm" onclick="openBatchMove()">Move</button>
-            <button class="win-btn win-btn-sm" onclick="exitSelectMode()">Cancel</button>
+            <button class="win-btn win-btn-sm" id="btnBatchMove" onclick="openBatchMove()">Move</button>
+            <button class="win-btn win-btn-sm" id="btnBatchDelete" onclick="batchDeleteSelected()">Delete</button>
           </div>
           <div id="fileList" class="file-grid"></div>
         </main>
       </div>
 
+      <section id="uploadStatus" aria-label="Uploads" hidden>
+        <div class="upload-heading">
+          <strong id="uploadMessage" role="status"></strong>
+          <span id="uploadPercent"></span>
+          <button class="win-btn win-btn-sm" id="uploadRetry" hidden>Retry failed</button>
+          <button class="win-btn win-btn-sm" id="uploadDismiss" hidden>Dismiss</button>
+        </div>
+        <progress id="uploadProgress" max="100" value="0" aria-label="Upload progress"></progress>
+        <div id="uploadInfo"></div>
+        <ul id="uploadErrors" hidden></ul>
+      </section>
       <div class="statusbar">
         <div class="status-pane" id="statusItems">0 items</div>
         <div class="status-pane" id="statusUser"></div>
@@ -84,8 +103,8 @@
     </div>
   </div>
 
-  <input type="file" id="fileInput" multiple style="display:none"/>
-  <div id="dropZone" style="display:none;position:fixed;inset:0;z-index:800;background:rgba(0,0,0,0.35);align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:bold;">Drop files to upload</div>
+  <input type="file" id="fileInput" multiple hidden/>
+  <div id="dropZone" style="display:none;"><div class="win-window"><img src="icon/directory.png" width="32" height="32" alt=""/><strong>Drop files to upload</strong><span id="dropTarget"></span></div></div>
   <div id="sidebarBackdrop" class="sidebar-backdrop" style="display:none;" onclick="toggleSidebar(false)"></div>
 
   <!-- MODALS -->
@@ -215,7 +234,7 @@
     </div>
   </div>
 
-  <script src="js/api.js?v=classic-controls-1"></script>
+  <script src="js/api.js?v=drive-3"></script>
   <script>
   // ---- State ---------------------------------------------------------------
   let user = null;
@@ -236,6 +255,8 @@
   let fileRequest = 0;
   let searchTimer = null;
   let uploading = false;
+  let downloading = false;
+  let sortOrder = localStorage.getItem("vault_sort") || "name";
   let previewRequest = 0;
   const modalOrigins = new WeakMap();
 
@@ -289,15 +310,24 @@
     const sb = qs("#sidebar");
     const show = force !== undefined ? force : !sb.classList.contains("open");
     sb.classList.toggle("open", show);
+    qs("#btnMenu").setAttribute("aria-expanded", String(show));
     qs("#sidebarBackdrop").style.display = show ? "block" : "none";
   }
 
   // ---- Boot ---------------------------------------------------------------
   async function init() {
     if (!auth.require()) return;
-    await loadMe();
+    try {
+      await loadMe();
+    } catch {
+      qs("#statusItems").textContent = "Connection failed";
+      qs("#fileList").innerHTML = '<div class="empty"><h3>Could not connect to Vault</h3><button class="win-btn" onclick="location.reload()">Try again</button></div>';
+      return;
+    }
     if (!user) return;
     bindEvents();
+    qs("#sortFiles").value = sortOrder;
+    if (!qs("#sortFiles").value) qs("#sortFiles").value = sortOrder = "name";
     updateViewButton();
     if (!history.state?.vault) {
       const entry = {key: String(Date.now()), index: 0, mode: "drive", path: []};
@@ -309,12 +339,12 @@
 
   async function loadMe() {
     const res = await apiFetch("/api/user/me");
-    if (!res?.ok) return;
+    if (!res) return;
+    if (!res.ok) throw new Error();
     user = await res.json();
-    qs("#winTitle").textContent = `Vault Drive - ${user.name}`;
+    qs("#winTitle").textContent = "Vault Drive";
     qs("#statusUser").textContent = user.name + (user.is_admin ? " (Admin)" : "");
     if (user.is_admin) qs("#navAdmin").style.display = "flex";
-    loadStats();
   }
 
   // ---- Loading + rendering ------------------------------------------------
@@ -344,19 +374,39 @@
       loadStats();
     } catch {
       if (request !== fileRequest) return;
-      qs("#fileList").textContent = "Could not load files.";
+      files = [];
+      resetSelection();
+      qs("#fileList").innerHTML = '<div class="empty"><h3>Could not load files</h3><button class="win-btn" onclick="loadFiles()">Try again</button></div>';
       qs("#statusItems").textContent = "Load failed";
     }
   }
 
   function renderBreadcrumb() {
-    const c = qs("#crumbs");
-    if (mode !== "drive") { c.innerHTML = ""; return; }
-    let html = `<span class="crumb" onclick="goRoot()">My Drive</span>`;
-    breadcrumb.forEach((b, i) => {
-      html += ` <span class="crumb-sep">›</span> <span class="crumb" onclick="jumpTo(${i})">${escapeHtml(b.name)}</span>`;
-    });
-    c.innerHTML = html;
+    const crumbs = qs("#crumbs");
+    if (mode !== "drive") {
+      crumbs.textContent = qs(`.menu-item[data-mode="${mode}"]`).textContent;
+      return;
+    }
+    const path = [{name: "My Drive"}, ...breadcrumb];
+    crumbs.innerHTML = path.map((part, index) => {
+      const name = escapeHtml(part.name);
+      if (index === path.length - 1) return `<strong aria-current="page">${name}</strong>`;
+      return `<button class="crumb" onclick="jumpTo(${index - 1})">${name}</button><span class="crumb-sep" aria-hidden="true">›</span>`;
+    }).join("");
+  }
+
+  const names = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"});
+  function compareFiles(a, b) {
+    if (a.is_folder !== b.is_folder) return a.is_folder ? -1 : 1;
+    const order = sortOrder;
+    const byName = names.compare(a.file_name, b.file_name);
+    if (order === "reverse") return -byName;
+    if (order === "size") return b.file_size - a.file_size || byName;
+    if (order === "newest" || order === "oldest") {
+      const byDate = (a.create_date || "").localeCompare(b.create_date || "");
+      return (order === "newest" ? -byDate : byDate) || byName;
+    }
+    return byName;
   }
 
   function renderFiles() {
@@ -365,29 +415,33 @@
     list.classList.toggle("list-view", !canBrowseFiles() || view === "list");
     if (mode === "shares") { renderShares(list); return; }
     if (mode === "trash") { renderTrash(list); return; }
-    if (!files.length) { list.innerHTML = emptyHtml(); qs("#statusItems").textContent = "0 items"; return; }
-    const sorted = mode === "drive" ? [...files.filter(f => f.is_folder), ...files.filter(f => !f.is_folder)] : files;
-    list.innerHTML = sorted.map(f => view === "list" ? fileRowHtml(f) : fileTileHtml(f)).join("");
+    const visibleIds = new Set(files.map(file => file.id));
+    for (const id of selected) {
+      if (!visibleIds.has(id)) selected.delete(id);
+    }
+    updateSelectionBar();
+    const sorted = [...files].sort(compareFiles);
+    list.innerHTML = sorted.length ? sorted.map(fileItemHtml).join("") : emptyHtml();
     qs("#statusItems").textContent = `${files.length} item${files.length === 1 ? "" : "s"}`;
   }
 
-  function fileTileHtml(f) {
-    const meta = f.is_folder ? "Folder" : formatSize(f.file_size);
-    return `<div class="file-tile${selected.has(f.id) ? " selected" : ""}" data-id="${f.id}" onclick="onItemClick(${f.id})" oncontextmenu="openCtx(event, ${f.id})">
-      <div class="file-thumb">${fileIcon(f, 32)}</div>
-      <div class="file-name">${escapeHtml(f.file_name)}${f.is_starred ? " *" : ""}</div>
-      <div class="file-meta">${meta}</div>
-    </div>`;
-  }
-
-  function fileRowHtml(f) {
-    const meta = f.is_folder ? "Folder" : formatSize(f.file_size);
-    return `<div class="file-row${selected.has(f.id) ? " selected" : ""}" data-id="${f.id}" onclick="onItemClick(${f.id})" oncontextmenu="openCtx(event, ${f.id})">
-      <div class="file-thumb">${fileIcon(f, 18)}</div>
-      <div class="file-name">${escapeHtml(f.file_name)}${f.is_starred ? " *" : ""}</div>
-      <div class="file-meta">${meta}</div>
-      <div class="file-meta">${formatDate(f.create_date)}</div>
-      <div class="file-meta">${escapeHtml(f.file_type || "")}</div>
+  function fileItemHtml(file) {
+    const isList = view === "list";
+    const name = escapeHtml(file.file_name);
+    const marked = selected.has(file.id);
+    const size = file.is_folder ? "Folder" : formatSize(file.file_size);
+    const star = file.is_starred ? '<span class="star" aria-label="Starred">★</span>' : "";
+    const action = selectMode
+      ? `<span class="selection-check" aria-hidden="true">${marked ? "✓" : ""}</span>`
+      : `<button class="file-more" aria-label="Actions for ${name}" title="More actions" onclick="openCtx(event, ${file.id})">•••</button>`;
+    return `<div class="file-item ${isList ? "file-row" : "file-tile"}${marked ? " selected" : ""}" data-id="${file.id}" oncontextmenu="openCtx(event, ${file.id})">
+      <button class="file-open" title="${name}" onclick="onItemClick(${file.id})" ${selectMode ? `aria-pressed="${marked}"` : ""}>
+        <span class="file-thumb">${fileIcon(file, isList ? 20 : 32)}</span>
+        <span class="file-name">${star}${name}</span>
+        <span class="file-meta">${size}</span>
+        ${isList ? `<span class="file-meta file-date">${formatDate(file.create_date)}</span>` : ""}
+      </button>
+      ${action}
     </div>`;
   }
 
@@ -435,6 +489,11 @@
       shares: ["No shared links", "Share a file to generate a link"]
     };
     const [h, p] = map[mode] || map.drive;
+    if (mode === "drive") {
+      return `<div class="empty"><img src="icon/directory.png" alt="" width="48" height="48"/>
+        <h3>${h}</h3><p>Drop files here or choose them from your device.</p>
+        <button class="win-btn" onclick="openUpload()">Choose files</button></div>`;
+    }
     return `<div class="empty"><h3>${h}</h3><p>${p}</p></div>`;
   }
 
@@ -468,10 +527,15 @@
     qs("#btnUpload").hidden = mode !== "drive";
     qs("#searchBar").hidden = !canBrowseFiles();
     qs("#btnSelect").hidden = !canBrowseFiles();
-    qs("#btnView").hidden = !canBrowseFiles();
+    qs("#viewTools").hidden = !canBrowseFiles();
+    const searchLabel = mode === "starred" ? "Search Starred" : "Search My Drive";
+    qs("#searchInput").placeholder = searchLabel;
+    qs("#searchInput").setAttribute("aria-label", searchLabel);
+    qs("#content").scrollTop = 0;
     qs("#btnEmptyTrash").hidden = mode !== "trash";
     qs("#dropZone").style.display = "none";
     if (mode === "admin") {
+      loadStats();
       renderAdmin();
     } else {
       renderBreadcrumb();
@@ -522,7 +586,6 @@
       if (request === fileRequest) toast("Could not open the folder.", "error");
     }
   }
-  function goRoot() { navigate("drive"); }
   function jumpTo(i) { navigate("drive", breadcrumb.slice(0, i + 1)); }
 
   // ---- Open / preview / download -----------------------------------------
@@ -583,38 +646,49 @@
     selectMode = false;
     selected.clear();
     qs("#btnSelect").textContent = "Select";
-    const bar = qs("#selectionBar");
-    if (bar) bar.style.display = "none";
+    qs("#btnSelect").setAttribute("aria-pressed", "false");
+    qs("#selectionBar").hidden = true;
   }
+
   function enterSelectMode() {
     selectMode = true;
     qs("#btnSelect").textContent = "Done";
-    updateSelectionBar();
+    qs("#btnSelect").setAttribute("aria-pressed", "true");
+    renderFiles();
   }
+
   function exitSelectMode() {
     resetSelection();
     renderFiles();
   }
+
   function onItemClick(id) {
-    if (selectMode) { toggleSelect(id); return; }
-    openFile(id);
-  }
-  function toggleSelect(id) {
-    if (selected.has(id)) selected.delete(id); else selected.add(id);
-    const el = qs(`[data-id="${id}"]`);
-    if (el) el.classList.toggle("selected", selected.has(id));
+    if (!selectMode) { openFile(id); return; }
+    const marked = !selected.has(id);
+    if (marked) selected.add(id);
+    else selected.delete(id);
+    const item = qs(`.file-item[data-id="${id}"]`);
+    item.classList.toggle("selected", marked);
+    qs(".file-open", item).setAttribute("aria-pressed", String(marked));
+    qs(".selection-check", item).textContent = marked ? "✓" : "";
     updateSelectionBar();
   }
+
   function updateSelectionBar() {
-    const bar = qs("#selectionBar");
-    if (!selected.size) { bar.style.display = "none"; return; }
-    bar.style.display = "flex";
-    qs("#selCount").textContent = `${selected.size} selected`;
+    qs("#selectionBar").hidden = !selectMode;
+    qs("#selCount").textContent = `${selected.size} of ${files.length} selected`;
+    qs("#btnSelectAll").textContent = selected.size && selected.size === files.length ? "Clear all" : "Select all";
+    qs("#btnSelectAll").disabled = !files.length;
+    qs("#btnBatchMove").disabled = !selected.size;
+    qs("#btnBatchDelete").disabled = !selected.size;
+    qs("#btnBatchDownload").disabled = !selected.size || downloading;
   }
+
   async function batchDownloadSelected() {
     const ids = Array.from(selected);
     if (!ids.length) return;
     const button = qs("#btnBatchDownload");
+    downloading = true;
     button.disabled = true;
     button.textContent = "Preparing...";
     try {
@@ -638,7 +712,8 @@
     } catch (error) {
       toast(error.message || "Could not download the selection.", "error");
     } finally {
-      button.disabled = false;
+      downloading = false;
+      updateSelectionBar();
       button.textContent = "Download";
     }
   }
@@ -661,13 +736,18 @@
 
   // ---- Stats --------------------------------------------------------------
   async function loadStats() {
-    const res = await apiFetch("/api/file/stats");
-    if (!res) return;
-    const s = await res.json();
-    const limit = s.storage_limit;
-    const pct = limit ? Math.min(100, Math.round(s.total_size / limit * 100)) : 0;
-    qs("#storageBarFill").style.width = (limit ? pct : 0) + "%";
-    qs("#storageText").textContent = limit ? `${formatSize(s.total_size)} / ${formatSize(limit)}` : `${formatSize(s.total_size)} used`;
+    try {
+      const res = await apiFetch("/api/file/stats");
+      if (!res?.ok) return;
+      const s = await res.json();
+      const limit = s.storage_limit;
+      qs(".storage-bar").hidden = !limit;
+      if (limit) qs("#storageBarFill").style.width = Math.min(100, s.total_size / limit * 100) + "%";
+      qs("#storageText").textContent = limit ? `${formatSize(s.total_size)} / ${formatSize(limit)}` : `${formatSize(s.total_size)} used`;
+    } catch {
+      qs("#storageText").textContent = "Storage unavailable";
+      qs(".storage-bar").hidden = true;
+    }
   }
 
   // ---- Context menu -------------------------------------------------------
@@ -688,6 +768,7 @@
   function openCtx(e, id) {
     e.preventDefault();
     e.stopPropagation();
+    if (selectMode) return;
     const ctxFile = files.find(x => x.id === id);
     if (!ctxFile) return;
     const items = [
@@ -704,8 +785,12 @@
     const menu = buildCtxMenu();
     menu.innerHTML = items.map(it => `<button class="menu-item" style="${it.danger ? "color:var(--danger);" : ""}">${it.label}</button>`).join("");
     menu.style.display = "block";
-    menu.style.left = Math.min(e.clientX, window.innerWidth - 190) + "px";
-    menu.style.top = Math.min(e.clientY, window.innerHeight - 260) + "px";
+    const anchor = e.currentTarget.getBoundingClientRect();
+    const x = e.type === "click" ? anchor.right - menu.offsetWidth : e.clientX;
+    const y = e.type === "click" ? anchor.bottom : e.clientY;
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + "px";
+    menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + "px";
+    qs("button", menu).focus();
     qsa(".menu-item", menu).forEach((b, i) => b.addEventListener("click", () => { closeCtx(); items[i].act(); }));
     setTimeout(() => document.addEventListener("click", closeCtx, {once: true}), 0);
   }
@@ -880,9 +965,11 @@
   }
 
   // ---- Upload / search ----------------------------------------------------
-  function openUpload() { qs("#fileInput").click(); }
-  async function uploadFiles(fileList) {
-    if (mode !== "drive") return;
+  function openUpload() {
+    if (uploading) { toast("Wait for the current upload to finish."); return; }
+    qs("#fileInput").click();
+  }
+  async function uploadFiles(fileList, destination = breadcrumb) {
     const batch = Array.from(fileList || []);
     if (!batch.length) return;
     if (uploading) {
@@ -890,52 +977,79 @@
       return;
     }
     uploading = true;
-    const parent = currentFolderId;
+    const parent = destination.at(-1)?.id ?? null;
+    const folder = destination.at(-1)?.name || "My Drive";
     const path = `/api/file/upload${parent ? `?parent_id=${parent}` : ""}`;
     const status = qs("#uploadStatus");
     const progress = qs("#uploadProgress");
     const message = qs("#uploadMessage");
-    const button = qs("#btnUpload");
+    const percent = qs("#uploadPercent");
+    const info = qs("#uploadInfo");
+    const errors = qs("#uploadErrors");
+    const retry = qs("#uploadRetry");
+    const dismiss = qs("#uploadDismiss");
+    const failures = [];
     const totalBytes = batch.reduce((sum, file) => sum + file.size, 0);
-    const weight = file => totalBytes ? file.size : 1;
-    const total = totalBytes || batch.length;
-    let processed = 0;
-    let uploaded = 0;
-    progress.value = 0;
-    button.disabled = true;
-    status.hidden = false;
+    let sentBytes = 0;
+    let savedBytes = 0;
+    let savedName = "";
+    errors.replaceChildren();
+    errors.hidden = retry.hidden = dismiss.hidden = true;
+    retry.onclick = null;
+    status.dataset.state = "active";
+    qs("#btnUpload").disabled = true;
+    status.hidden = progress.hidden = percent.hidden = false;
+    const updateProgress = (index, file, fraction) => {
+      const transferred = sentBytes + Math.round(file.size * fraction);
+      const ratio = totalBytes ? transferred / totalBytes : (index + fraction) / batch.length;
+      progress.value = Math.min(100, ratio * 100);
+      percent.textContent = Math.floor(progress.value) + "%";
+      info.textContent = `${formatSize(transferred)} of ${formatSize(totalBytes)} · ${folder}`;
+    };
     try {
       for (const [index, file] of batch.entries()) {
-        const label = `${index + 1}/${batch.length} · ${file.name}`;
+        const label = `${index + 1} of ${batch.length} · ${file.name}`;
         message.textContent = `Uploading ${label}`;
+        updateProgress(index, file, 0);
         try {
-          const xhr = await uploadFile(path, file, fraction => {
-            progress.value = (processed + weight(file) * fraction) * 100 / total;
-          }, () => {
-            progress.value = (processed + weight(file)) * 100 / total;
-            message.textContent = `Saving ${label}…`;
+          const xhr = await uploadFile(path, file, fraction => updateProgress(index, file, fraction), () => {
+            updateProgress(index, file, 1);
+            message.textContent = `Saving ${label}`;
           });
           if (xhr.status === 401) { auth.logout(); return; }
           if (xhr.status < 200 || xhr.status >= 300) {
             const detail = xhr.response?.detail;
-            throw new Error(typeof detail === "string" ? detail : `Failed to upload ${file.name}.`);
+            throw new Error(typeof detail === "string" ? detail : "The server could not save this file.");
           }
-          uploaded++;
+          savedBytes += file.size;
+          savedName = xhr.response?.filename || file.name;
         } catch (error) {
-          toast(error.message, "error");
+          failures.push(file);
+          const row = document.createElement("li");
+          row.textContent = `${file.name} — ${error.message}`;
+          errors.appendChild(row);
         }
-        processed += weight(file);
-        progress.value = processed * 100 / total;
+        sentBytes += file.size;
       }
-      if (uploaded === batch.length) toast(`Upload complete (${uploaded}/${batch.length}).`, "success");
-      else toast(`Uploaded ${uploaded}/${batch.length} files.`, "error");
-      if (uploaded) {
+      const count = batch.length - failures.length;
+      progress.hidden = percent.hidden = true;
+      dismiss.hidden = false;
+      if (failures.length) {
+        status.dataset.state = "error";
+        message.textContent = `${count} of ${batch.length} uploaded · ${failures.length} failed`;
+        errors.hidden = retry.hidden = false;
+        retry.onclick = () => uploadFiles(failures, destination);
+      } else {
+        status.dataset.state = "success";
+        message.textContent = count === 1 ? `Uploaded ${savedName}` : `Uploaded ${count} files`;
+      }
+      info.textContent = `${formatSize(savedBytes)} saved in ${folder}`;
+      if (count) {
         if (mode === "drive" && parent === currentFolderId) loadFiles();
         else loadStats();
       }
     } finally {
-      status.hidden = true;
-      button.disabled = false;
+      qs("#btnUpload").disabled = false;
       uploading = false;
     }
   }
@@ -944,13 +1058,16 @@
     clearTimeout(searchTimer);
     fileRequest++;
     resetSelection();
-    renderFiles();
+    files = [];
+    qs("#fileList").textContent = "Searching...";
+    qs("#statusItems").textContent = "Searching...";
+    qs("#content").scrollTop = 0;
     searchTimer = setTimeout(loadFiles, 250);
   }
 
   // ---- Admin --------------------------------------------------------------
   async function renderAdmin() {
-    qs("#crumbs").innerHTML = `<span class="crumb">Admin Console</span>`;
+    qs("#crumbs").textContent = "Admin Console";
     const list = qs("#fileList");
     list.className = "";
     list.innerHTML = `
@@ -1127,6 +1244,20 @@
     qs("#btnSignOut").addEventListener("click", () => auth.logout());
     qs("#btnNewFolder").addEventListener("click", openNewFolder);
     qs("#btnUpload").addEventListener("click", openUpload);
+    qs("#uploadDismiss").addEventListener("click", () => {
+      qs("#uploadStatus").hidden = true;
+      qs("#uploadRetry").onclick = null;
+      qs("#uploadErrors").replaceChildren();
+    });
+    qs("#sortFiles").addEventListener("change", event => {
+      sortOrder = event.target.value;
+      localStorage.setItem("vault_sort", sortOrder);
+      renderFiles();
+    });
+    qs("#btnSelectAll").addEventListener("click", () => {
+      selected = selected.size === files.length ? new Set() : new Set(files.map(file => file.id));
+      renderFiles();
+    });
     qs("#btnSelect").addEventListener("click", () => { if (selectMode) exitSelectMode(); else enterSelectMode(); });
     qs("#btnBatchDownload").addEventListener("click", batchDownloadSelected);
     qs("#btnEmptyTrash").addEventListener("click", emptyTrash);
@@ -1152,7 +1283,8 @@
     window.addEventListener("dragenter", event => {
       if (!isFileDrag(event)) return;
       event.preventDefault();
-      if (mode !== "drive") return;
+      if (mode !== "drive" || activeModal()) return;
+      qs("#dropTarget").textContent = breadcrumb.at(-1)?.name || "My Drive";
       if (dz.style.display === "none") dragDepth = 0;
       dragDepth++;
       dz.style.display = "flex";
@@ -1163,14 +1295,14 @@
     window.addEventListener("dragover", event => {
       if (!isFileDrag(event)) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = mode === "drive" ? "copy" : "none";
+      event.dataTransfer.dropEffect = mode === "drive" && !activeModal() ? "copy" : "none";
     });
     window.addEventListener("drop", event => {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       dragDepth = 0;
       dz.style.display = "none";
-      uploadFiles(event.dataTransfer.files);
+      if (mode === "drive" && !activeModal()) uploadFiles(event.dataTransfer.files);
     });
 
     document.addEventListener("keydown", event => {
