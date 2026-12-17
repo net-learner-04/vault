@@ -1,31 +1,54 @@
 const API = window.location.origin;
 const ICONS = new URL("../icon/", document.currentScript.src);
 
+sessionStorage.removeItem("token");
 const auth = {
-  getToken() { return sessionStorage.getItem("token"); },
-  setToken(t) { sessionStorage.setItem("token", t); },
-  logout() {
-    sessionStorage.removeItem("token");
+  isSignedIn() { return sessionStorage.getItem("vault_signed_in"); },
+  signedIn() {
+    sessionStorage.setItem("vault_signed_in", "1");
+    localStorage.vault_login_changed = String(Date.now());
+  },
+  clear() {
+    sessionStorage.removeItem("vault_signed_in");
     sessionStorage.removeItem("user");
     window.location.replace("/login.html");
   },
+  async logout() {
+    try {
+      const response = await fetch("/api/user/logout", {method: "POST", headers: {"X-Vault": "browser"}});
+      if (response.ok || response.status === 401) {
+        localStorage.vault_login_changed = String(Date.now());
+        return this.clear();
+      }
+    } catch {}
+    toast("Could not sign out. Check your connection and try again.", "error");
+  },
   require() {
-    if (!this.getToken()) { window.location.replace("/login.html"); return false; }
+    if (!this.isSignedIn()) { this.clear(); return false; }
     return true;
   }
 };
 
+window.addEventListener("storage", event => {
+  if (event.key === "vault_login_changed" && auth.isSignedIn()) auth.clear();
+});
+
 async function apiFetch(path, options = {}) {
-  const token = auth.getToken();
-  const headers = { ...options.headers };
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (!(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${API}${path}`, { ...options, headers });
-  if (res.status === 401) { auth.logout(); return null; }
-  return res;
+  const headers = {"X-Vault": "browser", ...options.headers};
+  if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  try {
+    const res = await fetch(API + path, {...options, headers});
+    if (res.status === 401) { auth.clear(); return null; }
+    if (!res.ok && !options.quiet) toast(await responseMessage(res.clone(), "Request failed."), "error");
+    return res;
+  } catch (error) {
+    if (!options.quiet) toast("Connection interrupted. Please retry.", "error");
+    return new Response(JSON.stringify({detail: "Connection interrupted."}), {status: 503});
+  }
 }
 
 async function responseMessage(response, fallback) {
+  if (!response) return fallback;
   const {detail} = await response.json().catch(() => ({}));
   return typeof detail === "string" ? detail : fallback;
 }
@@ -44,27 +67,6 @@ async function submitAccountForm(button, alert, pendingLabel, send) {
     button.disabled = false;
     button.textContent = label;
   }
-}
-
-function uploadFile(path, file, onProgress, onSent) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.upload.addEventListener("progress", event => {
-      if (event.lengthComputable && event.total) onProgress(event.loaded / event.total);
-    });
-    xhr.upload.addEventListener("load", onSent);
-    xhr.addEventListener("load", () => resolve(xhr));
-    const fail = () => reject(new Error("Connection interrupted. Check the destination before retrying."));
-    xhr.addEventListener("error", fail);
-    xhr.addEventListener("abort", fail);
-    xhr.open("POST", `${API}${path}`);
-    xhr.responseType = "json";
-    const token = auth.getToken();
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    const data = new FormData();
-    data.append("file", file);
-    xhr.send(data);
-  });
 }
 
 function formatSize(b) {
@@ -110,7 +112,7 @@ function fileIcon({file_type: type, is_folder: isFolder}, size) {
   else if (type && type.includes("pdf")) icon = "pdf.png";
   else if (type && (type.includes("zip") || type.includes("tar") || type.includes("gz"))) icon = "zip.png";
   else if (type && (type.includes("text") || type.includes("json"))) icon = "text.png";
-  return `<img src="${new URL(icon, ICONS)}" alt="${label}" onerror="this.outerHTML='${label}'" style="width:${size}px;height:${size}px;object-fit:contain;"/>`;
+  return `<img src="${new URL(icon, ICONS)}" alt="${label}" style="width:${size}px;height:${size}px;object-fit:contain;"/>`;
 }
 
 function escapeHtml(s) {
@@ -121,21 +123,44 @@ function qs(sel, root = document) { return root.querySelector(sel); }
 function qsa(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
 
 function mediaUrl(fileId) {
-  return `${API}/api/file/preview/${fileId}?token=${encodeURIComponent(auth.getToken() || "")}`;
+  return `${API}/api/file/preview/${fileId}`;
 }
 
 function downloadUrl(fileId) {
-  return `${API}/api/file/download/${fileId}?token=${encodeURIComponent(auth.getToken() || "")}`;
+  return `${API}/api/file/download/${fileId}`;
 }
 
 function folderZipUrl(fileId) {
-  return `${API}/api/file/download-folder/${fileId}?token=${encodeURIComponent(auth.getToken() || "")}`;
+  return `${API}/api/file/download-folder/${fileId}`;
 }
 
 function showAlert(el, msg, type = "error") { el.textContent = msg; el.className = `alert alert-${type} show`; }
 function hideAlert(el) { el.className = "alert"; }
 
+let audioContext;
+document.addEventListener("pointerdown", () => {
+  if (localStorage.vault_sound === "on" && window.AudioContext) {
+    audioContext ||= new AudioContext();
+    if (audioContext.state === "suspended") audioContext.resume();
+  }
+});
+
+function playCue(type) {
+  if (!audioContext || localStorage.vault_sound !== "on") return;
+  const ctx = audioContext;
+  const gain = ctx.createGain();
+  const tone = ctx.createOscillator();
+  tone.frequency.value = type === "error" ? 220 : 660;
+  tone.frequency.setValueAtTime(type === "error" ? 165 : 880, ctx.currentTime + .09);
+  gain.gain.value = .055;
+  gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .32);
+  tone.connect(gain).connect(ctx.destination);
+  tone.start();
+  tone.stop(ctx.currentTime + .32);
+}
+
 function toast(msg, type = "info") {
+  if (type !== "info") playCue(type);
   let wrap = qs("#toasts");
   if (!wrap) {
     wrap = document.createElement("div");
