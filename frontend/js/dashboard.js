@@ -270,7 +270,7 @@ function emptyHtml() {
   const [h, p] = map[mode] || map.drive;
   if (mode === "drive") {
       return `<div class="empty">
-      <h3>${h}</h3><p>Drop files here or choose them from your device.</p>
+      <h3>${h}</h3><p>Drop files and folders here or choose files from your device.</p>
       <button class="win-btn" data-action="openUpload">Choose files</button></div>`;
   }
   return `<div class="empty"><h3>${h}</h3><p>${p}</p></div>`;
@@ -367,7 +367,7 @@ function bindEvents() {
   });
   qs("#btnSignOut").addEventListener("click", () => auth.logout());
   qs("#btnNewFolder").addEventListener("click", openNewFolder);
-  qs("#btnUpload").addEventListener("click", openUpload);
+  bindUploadPicker();
   qs("#uploadDismiss").addEventListener("click", () => {
     qs("#uploadStatus").hidden = true;
     qs("#uploadRetry").onclick = null;
@@ -427,11 +427,7 @@ function bindEvents() {
     dragDepth = 0;
     dz.style.display = "none";
     if (mode !== "drive" || activeModal()) return;
-    if (Array.from(event.dataTransfer.items).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
-      toast("Use Upload folder next to Upload to keep the folder structure.");
-      return;
-    }
-    uploadFiles(event.dataTransfer.files);
+    uploadDrop(event.dataTransfer);
   });
 
   document.addEventListener("keydown", event => {
