@@ -16,14 +16,8 @@ body[data-wallpaper="silver"] { background: #a6adb7; }
 .file-tools { flex-wrap: wrap; }
 #uploadPicker { position: relative; }
 #uploadPicker:has(#btnUpload[hidden]) { display: none; }
-#btnUpload::after {
-  content: "";
-  border: 4px solid transparent;
-  border-top: 5px solid currentColor;
-  margin: 5px 0 0 3px;
-}
-#uploadChoices { position: absolute; top: calc(100% + 2px); left: 0; width: 145px; z-index: 300; }
-#uploadChoices .menu-item { padding: 8px 10px; gap: 10px; }
+#uploadChoices { position: absolute; top: calc(100% + 2px); left: 0; width: max(100%, 112px); z-index: 300; }
+#uploadChoices .menu-item { padding: 8px 10px; }
 #uploadChoices .menu-item:focus-visible { background: navy; color: white; outline: 1px dotted white; outline-offset: -3px; }
 #duplicateDialog { width: min(410px, 94vw); border: 0; margin: auto; font-size: 14px; }
 #duplicateDialog::backdrop { background: #0004; }
