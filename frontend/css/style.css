@@ -213,13 +213,6 @@ button.win-title-btn:active::before, button.win-title-btn:active::after { transl
 #btnUpload { box-shadow: inset -1px -1px #000, inset 1px 1px white, inset -2px -2px grey,
   inset 2px 2px var(--face-light), 0 0 0 1px #222; margin-right: 3px; }
 #btnUpload:active { box-shadow: inset 1px 1px black, inset -1px -1px white, inset 2px 2px grey; }
-.upload-symbol {
-  width: 14px;
-  height: 15px;
-  background: currentColor;
-  clip-path: polygon(0 70%, 14% 70%, 14% 87%, 86% 87%, 86% 70%, 100% 70%, 100% 100%, 0 100%,
-    0 70%, 42% 70%, 42% 38%, 14% 38%, 50% 0, 86% 38%, 58% 38%, 58% 70%);
-}
 .toolbar-icon { position: relative; width: 16px; height: 16px; color: var(--navy); }
 .toolbar-icon::before, .toolbar-icon::after { content: ""; position: absolute; }
 .toolbar-icon--grid::before {
