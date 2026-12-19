@@ -179,6 +179,44 @@ class DriveTests(unittest.TestCase):
         self.assertFalse(self.row(item).is_deleted)
         self.assertTrue(Path(self.row(item).file_path).is_file())
 
+    def test_missing_empty_home_is_recreated_on_upload(self):
+        directory = Path(self.user.storage_path)
+        directory.rmdir()
+        self.assertIsNone(uploads.upload_check("demo.txt", None, self.db, self.user)["id"])
+        self.assertFalse(directory.exists())
+        self.assertTrue(Path(self.row(self.upload()).file_path).is_file())
+
+    def test_missing_existing_home_requires_storage_recovery(self):
+        key = self.upload()
+        directory = Path(self.user.storage_path)
+        directory.rename(directory.with_name(directory.name + "-original"))
+        with self.assertRaises(HTTPException) as error:
+            self.upload()
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertFalse(directory.exists())
+        self.assertEqual(self.row(key).file_name, "demo.txt")
+
+    def test_storage_errors_have_actionable_messages(self):
+        import errno
+        for code, status in [(errno.EACCES, 503), (errno.ENOSPC, 507)]:
+            with patch.object(uploads.tempfile, "NamedTemporaryFile", side_effect=OSError(code, "test")), \
+                    self.assertLogs(level="ERROR"), self.assertRaises(HTTPException) as error:
+                self.upload()
+            self.assertEqual(error.exception.status_code, status)
+
+    def test_duplicate_check_is_scoped_and_safe(self):
+        first = self.upload(relative="notes/lab.pdf")
+        folder = self.row(first).parent_id
+        self.assertIsNone(uploads.upload_check("lab.pdf", None, self.db, self.user)["id"])
+        self.assertEqual(uploads.upload_check("notes/lab.pdf", None, self.db, self.user)["id"], first)
+        self.assertEqual(uploads.upload_check("lab.pdf", folder, self.db, self.user)["id"], first)
+        for suffix in (1, 2):
+            other = self.upload(relative="notes/lab.pdf")
+            self.assertEqual(self.row(other).file_name, f"lab ({suffix}).pdf")
+        with self.assertRaises(HTTPException):
+            self.upload(relative="notes/lab.pdf", conflict="replace", expected=other)
+        self.assertEqual(self.upload(relative="notes/lab.pdf", conflict="replace", expected=first), first)
+
     def test_duplicate_names_and_replacement(self):
         key = self.upload()
         duplicate = self.upload()
