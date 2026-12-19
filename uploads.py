@@ -1,15 +1,18 @@
 """Bounded, encrypted upload parts and atomic final publication."""
+import errno
+import logging
 import mimetypes
 import os
 import secrets
 import tempfile
 from dataclasses import dataclass, field
-from typing import BinaryIO
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from functools import wraps
 from pathlib import Path
 from threading import RLock
 from time import monotonic
+from typing import BinaryIO
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -23,6 +26,24 @@ router = APIRouter()
 PART = 4 * 1024 * 1024
 
 
+def storage_errors(handler):
+    """Return actionable upload errors without disclosing server paths."""
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        try:
+            return handler(*args, **kwargs)
+        except OSError as exc:
+            logging.exception("Upload storage error in %s", handler.__name__)
+            if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
+                raise HTTPException(507, "Server storage is full. Free disk space and retry.") from exc
+            if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise HTTPException(503, "Upload directory is not writable. Check server permissions.") from exc
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                raise HTTPException(503, "Upload folder unavailable. Check the storage mount.") from exc
+            raise HTTPException(503, "Storage error. Check the Vault server logs.") from exc
+    return wrapped
+
+
 def validate_name(name):
     if (not name.strip() or name in {".", ".."} or len(name.encode()) > 240
             or any(ord(c) < 32 or c in "/\\:" for c in name)):
@@ -30,24 +51,42 @@ def validate_name(name):
     return name
 
 
-def folder_path(db, user, parent_id):
+def folder_path(db, user, parent_id, *, create_home=True):
     if parent_id is None:
-        return home(user)
+        directory = home(user)
+        if not directory.is_dir():
+            # An empty bind mount can hide an existing account's original files.
+            if directory.exists() or db.query(Files.id).filter_by(file_owner=user.id).first():
+                raise HTTPException(503, "Account files unavailable. Check the upload mount and restore the original files.")
+            if create_home:
+                directory.mkdir(mode=0o700, exist_ok=True)
+        return directory
     folder = db.query(Files).filter_by(id=parent_id, file_owner=user.id, is_deleted=False, is_folder=True).first()
     if not folder:
         raise HTTPException(404, "Folder not found.")
-    return owned_path(user, folder)
+    directory = owned_path(user, folder)
+    if not directory.is_dir():
+        raise HTTPException(503, "Upload folder unavailable. Check the storage mount.")
+    return directory
+
+
+def existing_file(db, user, path):
+    item = db.query(Files).filter_by(file_owner=user.id, file_path=str(path), is_deleted=False,
+                                     is_folder=False).first()
+    if item and not path.is_file():
+        raise HTTPException(503, "Original file unavailable. Check the upload mount before retrying.")
+    return item
 
 
 @router.get("/upload-check")
+@storage_errors
 def upload_check(filename: str, parent_id: int | None = None, db: Session = Depends(get_db),
                  user: Users = Depends(get_current_user)):
     parts = [validate_name(part) for part in filename.split("/")]
-    base = folder_path(db, user, parent_id)
+    base = folder_path(db, user, parent_id, create_home=False)
     for name in parts:
         base = within(base / name, base)
-    item = db.query(Files).filter_by(file_owner=user.id, file_path=str(base), is_deleted=False,
-                                     is_folder=False).first()
+    item = existing_file(db, user, base)
     return {"id": item.id if item else None}
 
 
@@ -85,20 +124,23 @@ def publish(db, user, dek, stream, size, filename, mime, parent_id, conflict, ex
                 parent_id = child.id
                 base = owned_path(user, child)
             target = within(base / name, base)
-            item = None
+            item = existing_file(db, user, target)
+            if expected is not None and (not item or item.id != expected):
+                raise HTTPException(409, "The original file changed. Retry to check the name again.")
             if target.exists():
                 if conflict == "ask":
                     raise HTTPException(409, "Name already exists.")
                 if conflict == "replace":
-                    item = db.query(Files).filter_by(file_owner=user.id, file_path=str(target),
-                                                      is_folder=False, is_deleted=False).first()
-                    if not item or (expected is not None and item.id != expected):
+                    if not item:
                         raise HTTPException(409, "Cannot replace this item.")
                     backup = ROOT / secrets.token_hex(24)
                     move(target, backup, undo)
                     db.query(SharedLinks).filter_by(owner_id=user.id, file_id=item.id).delete()
                 else:
                     target = unique(target)
+                    # A missing numbered file may still have a database record.
+                    existing_file(db, user, target)
+                    item = None
             check_limit(db, user, size - (item.file_size if item else 0))
             move(temp, target, undo)
             if not item:
@@ -116,6 +158,7 @@ def publish(db, user, dek, stream, size, filename, mime, parent_id, conflict, ex
 
 
 @router.post("/upload", status_code=201)
+@storage_errors
 def upload_file(file: UploadFile = File(...), parent_id: int | None = None,
                 db: Session = Depends(get_db), current_user: Users = Depends(get_current_user),
                 dek: bytes = Depends(get_current_dek), conflict: str = "rename", relative: str = "",
@@ -157,6 +200,7 @@ def lookup(key, user):
 
 
 @router.post("/transfers")
+@storage_errors
 def begin(size: int, db: Session = Depends(get_db), user: Users = Depends(get_current_user),
           replacing: int | None = None, discard: bool = False):
     if size <= 0:
@@ -182,6 +226,7 @@ def begin(size: int, db: Session = Depends(get_db), user: Users = Depends(get_cu
 
 
 @router.put("/transfers/{key}")
+@storage_errors
 def append_part(key: str, offset: int, file: UploadFile, user: Users = Depends(get_current_user),
                 dek: bytes = Depends(get_current_dek)):
     data = file.file.read(PART + 1)
@@ -204,6 +249,7 @@ def cancel(key: str, user: Users = Depends(get_current_user)):
 
 
 @router.post("/transfers/{key}/finish")
+@storage_errors
 def finish(key: str, filename: str, mime: str = "", conflict: str = "rename", parent_id: int | None = None,
            expected: int | None = None,
            db: Session = Depends(get_db), user: Users = Depends(get_current_user),
