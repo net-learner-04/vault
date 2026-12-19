@@ -63,7 +63,8 @@ Copy `.env.example` and fill in the values.
 | `ADMIN_PASSWORD` | ✅ | Initial admin password (up to 72 UTF-8 bytes) |
 | `ADMIN_EMAIL` | ✅ | Admin login email |
 | `DATABASE_URL` | ✅ | Keep `sqlite:////data/vault.db` for Docker |
-| `UPLOAD_DIR` | ✅ | Keep `/data/uploads` for Docker |
+| `UPLOAD_DIR` | ✅ | Host upload directory. Defaults to `./data` in the project root. |
+| `COMPOSE_FILE` and `COMPOSE_PATH_SEPARATOR` | ✅ | Keep the sample values to mount the host directory at `/data/uploads` in Docker. |
 | `SENDGRID_API_KEY` | ❌ | For password-reset emails (optional) |
 | `MAIL_FROM` | ❌ | Sender email |
 | `DUCKDNS_DOMAIN` | ✅ | e.g. `vault.duckdns.org` |
@@ -73,11 +74,45 @@ Copy `.env.example` and fill in the values.
 
 ---
 
+## Upload storage
+
+New installations using `.env.example` store uploads and trash under `./data`.
+Use `docker compose` from the project root so it loads both Compose files.
+SQLite remains in the `vault_data` volume. When running Python directly, relative
+upload paths resolve from the directory containing `config.py`.
+
+### Move existing Docker uploads to the project directory
+
+Existing installations without the Compose override keep their original volume.
+Back up the volume and `.env` first. After pulling the update, run these commands
+from the original project directory **before** changing `.env`. Start with a new
+`data` directory. Stop if any step fails.
+
+```bash
+mkdir -m 700 ./data
+docker compose stop vault
+docker cp "$(docker compose ps -aq vault):/data/uploads/." ./data/
+```
+
+Verify the copied files, including any `_trash` directory. Set these entries
+in the existing `.env` and preserve all other settings.
+
+```dotenv
+UPLOAD_DIR=./data
+COMPOSE_PATH_SEPARATOR=:
+COMPOSE_FILE=docker-compose.yml:docker-compose.uploads.yml
+```
+
+Run `docker compose config --quiet` and `docker compose up -d --build`.
+Verify that an existing file downloads and a new upload appears in `./data`.
+The original volume copy is hidden by the mount and stops receiving updates.
+Keep the volume because it still contains the live database.
+
 ## Update
 
 Use the existing Compose project directory. Before updating, stop writes and make a
-restorable backup of the entire `vault_data` volume (database and uploads together)
-and your private `.env`. Keep the original SECRET_KEY and RECOVERY_KEY. Changing
+restorable backup of the entire `vault_data` volume, the host upload directory
+if mounted, and your private `.env`. Keep the original SECRET_KEY and RECOVERY_KEY. Changing
 them can break links or password recovery. Example secrets are rejected. If you
 used an example key, plan a recovery-key migration before updating.
 
