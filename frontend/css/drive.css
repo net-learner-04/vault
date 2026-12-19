@@ -14,6 +14,20 @@ body[data-wallpaper="silver"] { background: #a6adb7; }
   box-shadow: inset 1px 1px white;
 }
 .file-tools { flex-wrap: wrap; }
+#btnUpload[hidden] + #btnUploadFolder { display: none; }
+#btnUploadFolder { position: relative; flex: none; }
+#btnUploadFolder::after {
+  content: "↑";
+  position: absolute;
+  right: 3px;
+  bottom: 4px;
+  color: navy;
+  font: bold 15px/1 Arial, sans-serif;
+  text-shadow: 1px 1px white, -1px -1px white;
+}
+#duplicateDialog { width: min(410px, 94vw); border: 0; margin: auto; font-size: 14px; }
+#duplicateDialog::backdrop { background: #0004; }
+#duplicateDialog .modal-body { line-height: 1.45; overflow-wrap: anywhere; }
 .file-thumb .photo { object-fit: contain; image-rendering: auto; }
 .file-item.drop-here { background: #d8e7ff; outline: 2px dotted navy; color: black; }
 .rubber-band { position: fixed; pointer-events: none; border: 1px dotted navy; background: #003c9f26; z-index: 5; }
