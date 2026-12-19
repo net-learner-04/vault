@@ -14,17 +14,17 @@ body[data-wallpaper="silver"] { background: #a6adb7; }
   box-shadow: inset 1px 1px white;
 }
 .file-tools { flex-wrap: wrap; }
-#btnUpload[hidden] + #btnUploadFolder { display: none; }
-#btnUploadFolder { position: relative; flex: none; }
-#btnUploadFolder::after {
-  content: "↑";
-  position: absolute;
-  right: 3px;
-  bottom: 4px;
-  color: navy;
-  font: bold 15px/1 Arial, sans-serif;
-  text-shadow: 1px 1px white, -1px -1px white;
+#uploadPicker { position: relative; }
+#uploadPicker:has(#btnUpload[hidden]) { display: none; }
+#btnUpload::after {
+  content: "";
+  border: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  margin: 5px 0 0 3px;
 }
+#uploadChoices { position: absolute; top: calc(100% + 2px); left: 0; width: 145px; z-index: 300; }
+#uploadChoices .menu-item { padding: 8px 10px; gap: 10px; }
+#uploadChoices .menu-item:focus-visible { background: navy; color: white; outline: 1px dotted white; outline-offset: -3px; }
 #duplicateDialog { width: min(410px, 94vw); border: 0; margin: auto; font-size: 14px; }
 #duplicateDialog::backdrop { background: #0004; }
 #duplicateDialog .modal-body { line-height: 1.45; overflow-wrap: anywhere; }
@@ -63,8 +63,13 @@ body[data-wallpaper="silver"] { background: #a6adb7; }
 .health .win-input { width: 80px; }
 .win-tabs { flex-wrap: wrap; }
 @media (max-width: 760px) {
+  #uploadChoices .menu-item { min-height: 42px; }
   #columnSort { grid-template-columns: 1fr 115px; }
   #columnSort button:last-child { display: none; }
   .file-tools { gap: 4px; }
   .file-tools .win-btn { padding-inline: 7px; }
+}
+@media (max-width: 580px) {
+  #uploadPicker { flex: 1 0 auto; }
+  #btnUpload { width: 100%; margin-right: 0; }
 }
