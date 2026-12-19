@@ -6,7 +6,7 @@
   <title>Vault Drive</title>
   <link rel="icon" href="icon/icon.png"/>
   <link rel="stylesheet" href="css/style.css?v=6"/>
-  <link rel="stylesheet" href="css/drive.css?v=6"/>
+  <link rel="stylesheet" href="css/drive.css?v=7"/>
   <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
 <body>
@@ -36,6 +36,7 @@
         </div>
         <div class="tool-group file-tools">
           <button class="win-btn win-btn-primary" id="btnUpload"><span class="upload-symbol" aria-hidden="true"></span>Upload</button>
+          <button class="win-btn win-btn-icon" id="btnUploadFolder" title="Upload folder" aria-label="Upload folder" data-action="openFolderUpload"><img src="icon/directory.png" width="18" height="18" alt=""/></button>
           <button class="win-btn" id="btnNewFolder"><img src="icon/newdirectory.png" width="16" height="16" alt=""/>New Folder</button>
           <button class="win-btn" id="btnPaste" hidden>Paste</button>
           <button class="win-btn" id="btnSelect" aria-pressed="false">Select</button>
@@ -118,23 +119,22 @@
   <div id="sidebarBackdrop" class="sidebar-backdrop" style="display:none;" data-action="toggleSidebar" data-value="false"></div>
 
   <input type="file" id="folderInput" multiple webkitdirectory hidden/>
-  <div class="modal-overlay" id="uploadModal">
-    <div class="win-window modal">
-      <div class="modal-header"><span class="title-text">Upload</span><vault-window-controls close-only></vault-window-controls></div>
+  <dialog id="duplicateDialog" aria-labelledby="duplicateTitle" aria-describedby="duplicateInfo">
+    <form method="dialog" class="win-window">
+      <div class="modal-header">
+        <span class="title-text" id="duplicateTitle">File already exists</span>
+        <button type="submit" class="win-title-btn win-title-btn--close" value="keep" aria-label="Keep both"></button>
+      </div>
       <div class="modal-body form-stack">
-        <label for="conflictMode">When a name is already in use</label>
-        <select id="conflictMode" class="win-select">
-          <option value="rename">Keep both and rename the new file</option>
-          <option value="replace">Ask before replacing files</option>
-        </select>
-        <span class="form-hint">Keep this tab open. Large transfers can pause between parts for up to an hour.</span>
+        <p id="duplicateInfo">Replace <strong id="duplicateName"></strong> in this folder?</p>
+        <p>Keep both adds a number to the new filename. Replacing the original revokes its share links.</p>
       </div>
       <div class="modal-footer">
-        <button class="win-btn" data-action="chooseUpload" data-value="true">Choose folder</button>
-        <button class="win-btn win-btn-primary" data-action="chooseUpload" data-value="false">Choose files</button>
+        <button class="win-btn win-btn-primary" value="keep" autofocus>Keep both</button>
+        <button class="win-btn" value="replace">Replace</button>
       </div>
-    </div>
-  </div>
+    </form>
+  </dialog>
   <div class="modal-overlay" id="propertiesModal">
     <div class="win-window modal">
       <div class="modal-header"><span class="title-text">Properties</span><vault-window-controls close-only></vault-window-controls></div>
@@ -287,12 +287,12 @@
 
   <script src="js/api.js?v=6"></script>
   <script src="js/navigation.js?v=6"></script>
-  <script src="js/upload.js?v=6"></script>
+  <script src="js/upload.js?v=7"></script>
   <script src="js/preview.js?v=6"></script>
   <script src="js/desktop.js?v=6"></script>
   <script src="js/admin.js?v=6"></script>
   <script src="js/settings.js?v=6"></script>
   <script src="js/actions.js?v=6"></script>
-  <script src="js/dashboard.js?v=6"></script>
+  <script src="js/dashboard.js?v=7"></script>
 </body>
 </html>
