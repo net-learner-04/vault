@@ -1,11 +1,26 @@
 // Transfers stay bound to their original destination while the drive is browsed.
 function openUpload() {
-  if (!uploading) openModal("uploadModal");
+  if (!uploading) qs("#fileInput").click();
 }
 
-function chooseUpload(folder) {
-  closeModal("uploadModal");
-  qs(folder ? "#folderInput" : "#fileInput").click();
+function openFolderUpload() {
+  if (!uploading) qs("#folderInput").click();
+}
+
+function askToReplace(name) {
+  const dialog = qs("#duplicateDialog");
+  qs("#duplicateName").textContent = name;
+  dialog.returnValue = "keep";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "replace"), {once: true});
+    dialog.showModal();
+  });
+}
+
+function uploadError(status) {
+  if (status === 413) return "File or upload part exceeds the server limit.";
+  if (status === 507) return "Server storage is full.";
+  return "Upload failed (HTTP " + status + "). Check the Vault server logs.";
 }
 
 function sendPart(path, blob, state, report, method) {
@@ -24,7 +39,7 @@ function sendPart(path, blob, state, report, method) {
     xhr.onload = () => {
       if (xhr.status === 401) auth.clear();
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
-      else reject(new Error(xhr.response?.detail || "Could not save this file."));
+      else reject(new Error(xhr.response?.detail || uploadError(xhr.status)));
     };
     xhr.onerror = () => reject(new Error("Connection lost. Check the destination before retrying."));
     xhr.onabort = () => reject(new Error("Transfer canceled."));
@@ -38,17 +53,14 @@ async function transfer(file, parent, state, report) {
   const params = new URLSearchParams();
   if (parent) params.set("parent_id", parent);
   const name = file.webkitRelativePath || file.name;
-  const policy = qs("#conflictMode").value;
-  let replace = false;
-  if (policy === "replace") {
-    const check = new URLSearchParams(params);
-    check.set("filename", name);
-    const result = await apiFetch("/api/file/upload-check?" + check, {quiet:true});
-    if (!result?.ok) throw new Error("Could not check for duplicate files.");
-    const {id} = await result.json();
-    replace = id && confirm('Replace "' + name + '" and revoke existing links? Cancel keeps both files.');
-    if (replace) params.set("expected", id);
-  }
+  const check = new URLSearchParams(params);
+  check.set("filename", name);
+  const result = await apiFetch("/api/file/upload-check?" + check, {quiet: true});
+  if (!result?.ok) throw new Error(await responseMessage(result, "Could not check the destination."));
+  const {id} = await result.json();
+  if (state.canceled) throw new Error("Canceled");
+  const replace = id != null && await askToReplace(name);
+  if (replace) params.set("expected", id);
   if (state.canceled) throw new Error("Canceled");
   params.set("conflict", replace ? "replace" : "rename");
   if (file.size <= 4 * 1024 * 1024) {
@@ -79,7 +91,7 @@ async function transfer(file, parent, state, report) {
     params.set("filename", name);
     params.set("mime", file.type);
     const response = await apiFetch(url + "/finish?" + params, {method: "POST", quiet: true});
-    if (!response?.ok) throw new Error(await responseMessage(response, "Could not save file."));
+    if (!response?.ok) throw new Error(await responseMessage(response, uploadError(response?.status)));
     finished = true;
     return await response.json();
   } finally {
@@ -139,7 +151,7 @@ async function uploadFiles(fileList, destination = breadcrumb) {
   errors.replaceChildren();
   errors.hidden = retry.hidden = dismiss.hidden = true;
   status.dataset.state = "active";
-  qs("#btnUpload").disabled = true;
+  qs("#btnUploadFolder").disabled = qs("#btnUpload").disabled = true;
   status.hidden = progress.hidden = percent.hidden = cancel.hidden = pause.hidden = false;
   pause.textContent = "Pause";
   try {
@@ -192,6 +204,6 @@ async function uploadFiles(fileList, destination = breadcrumb) {
     progress.hidden = percent.hidden = cancel.hidden = pause.hidden = true;
     cancel.onclick = pause.onclick = null;
     dismiss.hidden = false;
-    qs("#btnUpload").disabled = uploading = false;
+    qs("#btnUploadFolder").disabled = qs("#btnUpload").disabled = uploading = false;
   }
 }
