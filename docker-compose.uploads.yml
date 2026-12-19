@@ -1,0 +1,5 @@
+# Keep the paths stored in SQLite unchanged when moving uploads to the host.
+services:
+  vault:
+    volumes:
+      - "${UPLOAD_DIR:-./data}:/data/uploads:Z"
