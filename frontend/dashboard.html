@@ -6,7 +6,7 @@
   <title>Vault Drive</title>
   <link rel="icon" href="icon/icon.png"/>
   <link rel="stylesheet" href="css/style.css?v=6"/>
-  <link rel="stylesheet" href="css/drive.css?v=7"/>
+  <link rel="stylesheet" href="css/drive.css?v=8"/>
   <script src="js/window-controls.js?v=drive-3" defer></script>
 </head>
 <body>
@@ -35,8 +35,13 @@
           <input class="win-input" type="search" id="searchInput" placeholder="Search My Drive" aria-label="Search My Drive"/>
         </div>
         <div class="tool-group file-tools">
-          <button class="win-btn win-btn-primary" id="btnUpload"><span class="upload-symbol" aria-hidden="true"></span>Upload</button>
-          <button class="win-btn win-btn-icon" id="btnUploadFolder" title="Upload folder" aria-label="Upload folder" data-action="openFolderUpload"><img src="icon/directory.png" width="18" height="18" alt=""/></button>
+          <div id="uploadPicker">
+            <button class="win-btn win-btn-primary" id="btnUpload" aria-expanded="false" aria-controls="uploadChoices"><span class="upload-symbol" aria-hidden="true"></span>Upload</button>
+            <div class="win-window" id="uploadChoices" role="group" aria-label="Upload" hidden>
+              <button class="menu-item" data-action="openUpload"><img src="icon/text.png" width="16" height="16" alt=""/>Files…</button>
+              <button class="menu-item" data-action="openFolderUpload"><img src="icon/directory.png" width="16" height="16" alt=""/>Folder…</button>
+            </div>
+          </div>
           <button class="win-btn" id="btnNewFolder"><img src="icon/newdirectory.png" width="16" height="16" alt=""/>New Folder</button>
           <button class="win-btn" id="btnPaste" hidden>Paste</button>
           <button class="win-btn" id="btnSelect" aria-pressed="false">Select</button>
@@ -115,7 +120,7 @@
   </div>
 
   <input type="file" id="fileInput" multiple hidden/>
-  <div id="dropZone" style="display:none;"><div class="win-window"><img src="icon/directory.png" width="32" height="32" alt=""/><strong>Drop files to upload</strong><span id="dropTarget"></span></div></div>
+  <div id="dropZone" style="display:none;"><div class="win-window"><img src="icon/directory.png" width="32" height="32" alt=""/><strong>Drop files and folders to upload</strong><span id="dropTarget"></span></div></div>
   <div id="sidebarBackdrop" class="sidebar-backdrop" style="display:none;" data-action="toggleSidebar" data-value="false"></div>
 
   <input type="file" id="folderInput" multiple webkitdirectory hidden/>
@@ -287,12 +292,12 @@
 
   <script src="js/api.js?v=6"></script>
   <script src="js/navigation.js?v=6"></script>
-  <script src="js/upload.js?v=7"></script>
+  <script src="js/upload.js?v=8"></script>
   <script src="js/preview.js?v=6"></script>
   <script src="js/desktop.js?v=6"></script>
   <script src="js/admin.js?v=6"></script>
   <script src="js/settings.js?v=6"></script>
   <script src="js/actions.js?v=6"></script>
-  <script src="js/dashboard.js?v=7"></script>
+  <script src="js/dashboard.js?v=8"></script>
 </body>
 </html>
