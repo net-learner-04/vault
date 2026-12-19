@@ -1,11 +1,13 @@
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 
 load_dotenv()
 
 
-# Root directory where uploaded files are stored (override via UPLOAD_DIR env).
-UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "/mnt/storage/vault/uploads")
+# Resolve relative upload paths from the project, even when started elsewhere.
+PROJECT_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = str((PROJECT_DIR / (os.getenv("UPLOAD_DIR") or "data")).resolve())
 
 
 # Username of the auto-created admin account.
