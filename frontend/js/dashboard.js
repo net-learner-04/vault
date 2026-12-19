@@ -25,7 +25,7 @@ let previewRequest = 0;
 const modalOrigins = new WeakMap();
 
 // ---- Modal helpers ------------------------------------------------------
-function activeModal() { return qs("#confirmModal.open") || qs(".modal-overlay.open"); }
+function activeModal() { return qs("#duplicateDialog[open]") || qs("#confirmModal.open") || qs(".modal-overlay.open"); }
 
 function updateModalInteraction() {
   const active = activeModal();
@@ -428,15 +428,14 @@ function bindEvents() {
     dz.style.display = "none";
     if (mode !== "drive" || activeModal()) return;
     if (Array.from(event.dataTransfer.items).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
-      toast("Choose Upload → Choose folder to keep the folder structure.");
-      openUpload();
+      toast("Use Upload folder next to Upload to keep the folder structure.");
       return;
     }
     uploadFiles(event.dataTransfer.files);
   });
 
   document.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || qs("#duplicateDialog").open) return;
     closeCtx();
     const overlay = activeModal();
     if (overlay) closeModal(overlay.id);
@@ -456,7 +455,7 @@ function copyCurrent() {
 
 // Only explicitly registered controls can dispatch actions.
 const controls = new Map(Object.entries({
-  openBatchMove, batchDeleteSelected, toggleSidebar, chooseUpload, closeModal, submitNewFolder,
+  openBatchMove, batchDeleteSelected, toggleSidebar, openFolderUpload, closeModal, submitNewFolder,
   submitRename, submitMove, copyCurrent, submitShare, confirmAction, submitName, submitEmail,
   submitPassword, deleteAccount, submitStorageLimit, reloadPage: () => location.reload(),
   loadFiles, jumpTo, showMore, onItemClick, restoreFile, permanentDelete, copyShare, openShared,
