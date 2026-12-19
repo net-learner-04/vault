@@ -1,6 +1,5 @@
 .env
 data/
-tests/
 .git
 .gitignore
 __pycache__
